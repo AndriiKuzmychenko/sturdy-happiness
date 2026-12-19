@@ -1,0 +1,8 @@
+data/*
+.deps/
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+*.zip
+*.parquet
+build/
