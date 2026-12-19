@@ -1,13 +1,35 @@
 """Eksperyment dla trzech kategorii N-PORT. Dane wejściowe to wyłącznie nazwy."""
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.svm import LinearSVC
-from sklearn.pipeline import make_pipeline
-from sklearn.metrics import classification_report, confusion_matrix, f1_score
+from threadpoolctl import threadpool_limits
+from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_recall_fscore_support
 
 classes = ['EC', 'DBT', 'ABS-MBS']
+
+
+ROOT = Path(__file__).resolve().parent
+
+
+def read_sample(name):
+    df = pd.read_csv(ROOT / name, dtype=str, keep_default_na=False)
+    if list(df.columns) != ['grp', 'title', 'category']:
+        raise ValueError('Nieoczekiwany układ kolumn')
+    if not df.grp.str.fullmatch('[a-f0-9]{32}').all():
+        raise ValueError('Niepoprawny klucz grupy')
+    if not df.title.str.strip().str.len().ge(3).all() or set(df.category) != set(classes):
+        raise ValueError('Niepoprawna nazwa lub kategoria')
+    return df
+
+
+def check_disjoint(first, second):
+    for col in ['grp', 'title']:
+        if not set(first[col]).isdisjoint(second[col]):
+            raise ValueError(f'Wspólne wartości w kolumnie {col}')
 
 
 def split(data):
@@ -16,9 +38,8 @@ def split(data):
     train = data[bucket < 10]
     valid = data[bucket.between(10, 12) & ~data.title.isin(train.title)]
     test = data[(bucket > 12) & ~data.title.isin(data[bucket <= 12].title)]
-    for col in ['grp', 'title']:
-        assert not set(train[col]) & set(valid[col])
-        assert not set(test[col]) & set(pd.concat([train, valid])[col])
+    check_disjoint(train, valid)
+    check_disjoint(pd.concat([train, valid]), test)
     return train, valid, test
 
 
@@ -28,29 +49,143 @@ def rules(titles):
     return np.select([mortgage, debt], ['ABS-MBS', 'DBT'], default='EC')
 
 
-def compare(train, evaluation):
-    # Te same cechy dla obu modeli. Słownik i IDF powstają tylko na treningu.
-    predictions = {'Reguły': rules(evaluation.title)}
-    for name, estimator in [
-        ('Regresja', LogisticRegression(max_iter=500, class_weight='balanced')),
-        ('SVM', LinearSVC(class_weight='balanced', random_state=42))
-    ]:
-        model = make_pipeline(TfidfVectorizer(analyzer='char_wb', ngram_range=(3, 4),
-                                              min_df=3, max_features=18000),
-                              estimator)
-        model.fit(train.title, train.category)
-        predictions[name] = model.predict(evaluation.title)
-    scores = {}
+def word_dictionary(train):
+    """Jeden głos na słowo i instrument, także dla powtarzanych słów."""
+    words = train[['title', 'category']].reset_index(drop=True)
+    words['word'] = words.title.str.split().map(lambda x: sorted(set(x)))
+    counts = words.explode('word').groupby(['word', 'category']).size().unstack(fill_value=0)
+    total = counts.sum(axis=1)
+    purity = counts.max(axis=1) / total
+    table = pd.DataFrame({'class': counts.idxmax(axis=1), 'n': total, 'share': purity})
+    return table[(total >= 15) & (purity >= 0.90)].reset_index().sort_values(
+        ['share', 'n', 'word'], ascending=[False, False, True], ignore_index=True)
+
+
+def dictionary_predict(titles, table, fallback):
+    order = dict(zip(table.word, table.index))
+    labels = dict(zip(table.word, table['class']))
+
+    def classify(title):
+        found = [w for w in title.split() if w in labels]
+        return labels[min(found, key=order.get)] if found else fallback
+
+    return titles.map(classify).to_numpy()
+
+
+def fit(train):
+    """Dopasuj słownik i oba modele tylko raz, wyłącznie do treningu."""
+    vec = TfidfVectorizer(analyzer='char_wb', ngram_range=(3, 4),
+                          min_df=3, max_features=18000)
+    x = vec.fit_transform(train.title)
+    models = {
+        'Regresja': LogisticRegression(max_iter=500, class_weight='balanced'),
+        'SVM': LinearSVC(class_weight='balanced', random_state=42),
+    }
+    with threadpool_limits(limits=1):
+        for model in models.values():
+            model.fit(x, train.category)
+    return vec, models, word_dictionary(train), train.category.mode().iloc[0]
+
+
+def predict(fitted, titles):
+    """Przewidywanie przyjmuje wyłącznie serię nazw."""
+    vec, models, table, majority = fitted
+    x = vec.transform(titles)
+    answer = pd.DataFrame({
+        'Większość': majority,
+        'Reguły': rules(titles),
+        'Słownik': dictionary_predict(titles, table, majority),
+        **{name: model.predict(x) for name, model in models.items()}
+    }, index=titles.index)
+    scores = np.sort(models['SVM'].decision_function(x), axis=1)
+    # Mała różnica oznacza bliskie wyniki dwóch klas, nie prawdopodobieństwo.
+    margin = scores[:, -1] - scores[:, -2]
+    return answer, margin
+
+
+def metrics(data, predictions):
+    rows = []
+    weights = 1 / data.title.map(data.title.value_counts())
     for name, pred in predictions.items():
-        scores[name] = f1_score(evaluation.category, pred, average='macro')
-        print(name, round(scores[name], 4))
-    return scores, predictions
+        rows.append({
+            'metoda': name,
+            'macro_f1': f1_score(data.category, pred, labels=classes, average='macro'),
+            'trafnosc': accuracy_score(data.category, pred),
+            'macro_f1_nazwy': f1_score(data.category, pred, labels=classes,
+                                        average='macro', sample_weight=weights)
+        })
+    return pd.DataFrame(rows).set_index('metoda')
 
 
-def details(data, pred):
-    print(classification_report(data.category, pred, labels=classes, digits=3))
-    print(pd.DataFrame(confusion_matrix(data.category, pred, labels=classes),
-                       index=classes, columns=classes))
-    print(data.assign(pred=pred).query('category != pred')[['title','category','pred']]
-          .sample(6, random_state=42).to_string(index=False))
+def detail(y, pred):
+    cm = pd.DataFrame(confusion_matrix(y, pred, labels=classes), index=classes, columns=classes)
+    cm.index.name = 'raport'
+    p, r, f, n = precision_recall_fscore_support(y, pred, labels=classes, zero_division=0)
+    by_class = pd.DataFrame({'precyzja': p, 'pelnosc': r, 'f1': f, 'liczba': n}, index=classes)
+    return cm, by_class
 
+
+def review_order(margin):
+    shuffled = np.random.default_rng(42).permutation(len(margin))
+    return shuffled[np.argsort(np.asarray(margin)[shuffled], kind='stable')]
+
+
+def review(y, pred, margin):
+    """Trzy kolejki o równym rozmiarze. Dwie wartości oczekiwane i wynik SVM."""
+    y, pred, margin = np.asarray(y), np.asarray(pred), np.asarray(margin)
+    if not (len(y) == len(pred) == len(margin) and len(y) >= 5 and np.isfinite(margin).all()):
+        raise ValueError('Sprawdź dane kolejki')
+    k = len(y) // 5
+    error = pred != y
+    ec = pred == 'EC'
+    # W każdej grupie losujemy bez zwracania. Wartość oczekiwana to liczba
+    # kontrolowanych rekordów razy odsetek błędów w tej grupie.
+    ec_first = 0.0
+    for group, quota in [(ec, min(k, ec.sum())), (~ec, max(0, k - ec.sum()))]:
+        if quota:
+            ec_first += quota * error[group].mean()
+    order = review_order(margin)
+    found = {'Losowo': k * error.mean(), 'Najpierw EC': ec_first,
+             'Mała różnica SVM': int(error[order[:k]].sum())}
+    result = pd.DataFrame({'wykryte': found})
+    result['kontrole'] = k
+    result['poza_kolejka'] = error.sum() - result.wykryte
+    result['udzial_wykrytych'] = result.wykryte / error.sum() if error.any() else np.nan
+    return result
+
+
+def evaluate(part, fitted):
+    predictions, margin = predict(fitted, part.title)
+    scores = metrics(part, predictions)
+    cm, classes_svm = detail(part.category, predictions.SVM)
+    queue = review(part.category, predictions.SVM, margin)
+    return {'metrics': scores, 'matrix': cm, 'by_class': classes_svm, 'review': queue}, predictions, margin
+
+
+def export(results):
+    """Zapis tabel dla prezentacji i testów. Jeden wiersz na metodę lub kategorię."""
+    folder = ROOT / 'results'
+    folder.mkdir(exist_ok=True)
+    for name in ['metrics', 'matrix', 'by_class', 'review']:
+        tables = {part: tables[name] for part, tables in results.items()}
+        table = pd.concat(tables, names=['zbior', 'wariant'])
+        table.to_csv(folder / (name + '.csv'), float_format='%.10f', lineterminator='\n')
+
+
+def run():
+    data = read_sample('sample.csv.gz')
+    train, valid, test = split(data)
+    external = read_sample('external.csv.gz')
+    check_disjoint(data, external)
+    fitted = fit(train)
+    results = {}
+    for key, part in [('walidacja', valid), ('test_2024', test), ('test_2025', external)]:
+        results[key], _, _ = evaluate(part, fitted)
+        print(key, len(part))
+        print(results[key]['metrics'].round(4))
+        print(results[key]['review'].round(2))
+    export(results)
+
+
+if __name__ == '__main__':
+    run()
