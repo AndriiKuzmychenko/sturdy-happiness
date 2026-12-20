@@ -32,22 +32,49 @@ pre{overflow:auto;background:#f2f6f3;padding:1em;font-size:14px;line-height:1.5}
 img{display:block;max-width:100%;height:auto;margin:1.4rem auto}
 section{border-top:1px solid #bbcec1;margin-top:3rem;padding-top:.7rem}
 header>p:first-of-type{color:#445a4e}
+header details{margin:1rem 0}
+table{width:100%;border-collapse:collapse;font-size:.94rem;line-height:1.45}
+th,td{text-align:left;vertical-align:top;padding:.65rem;border-bottom:1px solid #c6d6cc}
+th{background:#174f2b;color:white}tr:nth-child(even){background:#f3f6f4}
+header td code{white-space:nowrap}
+@media(max-width:720px){
+ th,td{font-size:.92rem;padding:.45rem}
+ header details:first-of-type table,header details:first-of-type tbody{display:block}
+ header details:first-of-type thead{position:absolute;width:1px;height:1px;overflow:hidden}
+ header details:first-of-type tr{display:block;border-bottom:1px solid #bbcec1;padding-block:.5rem}
+ header details:first-of-type td{display:block;border:none;padding:.25rem .4rem}
+ header details:first-of-type td::before{font-weight:600;color:#174f2b}
+ header details:first-of-type td:nth-child(1)::before{content:"Pole w raporcie  "}
+ header details:first-of-type td:nth-child(2)::before{content:"Przykład  "}
+ header details:first-of-type td:nth-child(3)::before{content:"W pliku projektu  "}
+ header details:last-of-type td:first-child{width:7rem}
+}
 @media print{section{break-before:page}pre{white-space:pre-wrap} details{display:none}}
 </style>
 <body><header><h1>Klasyfikacja instrumentów finansowych na podstawie nazw</h1>
 <p>Andrii Kuzmychenko, Podstawy sztucznej inteligencji, UEP</p>
-<p>W ramach projektu sprawdzono, czy na podstawie nazwy instrumentu można rozpoznać jego kategorię oraz ustalić kolejność wpisów do kontroli. Na nowej próbie uzyskano 93,6% zgodności z raportami funduszy.</p>
+<p>W spisie inwestycji funduszu widnieje nazwa FIGMA INC. Czy da się z niej odczytać, co kupił fundusz? W teście model wskazał akcję, zgodnie z raportem. Dla nazwy ALEANNA INC wskazał instrument dłużny, choć w raporcie widniała akcja.</p>
 <p>Wyniki i wykresy można przeglądać bez połączenia z internetem. Aby sprawdzić sposób wykonania obliczeń, proszę rozwinąć odpowiednią sekcję „Kod”.</p>
-<nav><ol>"""
+"""
 
 # Opisy w kolejności wykresów w notatnikach.
 CAPTIONS = ['Udział trzech klas w zbiorze uczącym', 'Macro F1 metod na walidacji',
             'Udział wykrytych rozbieżności a udział kontroli', 'Precyzja i pełność wykrywania rozbieżności']
 
 
+def guide():
+    """Te same definicje w instrukcji na GitHubie i w analizie bez internetu."""
+    readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+    render = mistune.create_markdown(plugins=['table'])
+    headings = ('Pola w plikach', 'Słownik skrótów')
+    for heading in headings:
+        body = readme.split('## ' + heading + '\n', 1)[1].split('\n## ', 1)[0]
+        yield f'<details><summary>{heading}</summary>{render(body)}</details>'
+
+
 def offline():
     labels = ['Analiza eksploracyjna danych', 'Podział prób', 'Walidacja', 'Wyniki i kolejność kontroli']
-    out = [HEADER] + [f'<li><a href="#n{i}">{s}</a></li>' for i, s in enumerate(labels, 1)]
+    out = [HEADER, *guide(), '<nav><ol>'] + [f'<li><a href="#n{i}">{s}</a></li>' for i, s in enumerate(labels, 1)]
     out.append('</ol></nav></header>')
     captions = iter(CAPTIONS)
     for n, file in enumerate(NOTEBOOKS, 1):
