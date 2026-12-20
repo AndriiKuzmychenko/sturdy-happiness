@@ -1,39 +1,43 @@
-"""Odśwież prezentację po wykonaniu eksperymentu. Treść dotyczy dołączonych prób."""
+"""Raport w formacie 4:3 według szablonu UEP z zajęć z podstaw sztucznej inteligencji."""
 from pathlib import Path
-import math
+import base64
+import io
+import json
+from importlib.metadata import distribution
+import re
 import pandas as pd
-import matplotlib
 from reportlab.pdfgen.canvas import Canvas
-from reportlab.lib.utils import simpleSplit
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics as fm
 from reportlab.pdfbase.ttfonts import TTFont
 
 base = Path(__file__).resolve().parent
-fonts = Path(matplotlib.get_data_path()) / 'fonts/ttf'
-for font, suffix in [('A', ''), ('B', '-Bold')]:
-    fm.registerFont(TTFont(font, str(fonts / f'DejaVuSans{suffix}.ttf')))
+for key, weight in [('A', 'Regular'), ('B', 'Bold')]:
+    font = distribution('font-roboto').locate_file(f'font_roboto/files/Roboto-{weight}.ttf')
+    fm.registerFont(TTFont(key, str(font)))
 
-pdf = Canvas(str(base / 'prezentacja.pdf'), pagesize=(1080, 608), invariant=True)
+pdf = Canvas(str(base / 'prezentacja.pdf'), pagesize=(720, 540), invariant=True)
 pdf.setAuthor('Andrii Kuzmychenko')
 pdf.setTitle('Klasyfikacja instrumentów finansowych na podstawie nazw')
-navy, teal, rust = '#122E49', '#006F64', '#AA4521'
-grey, muted, line = '#354E62', '#4D6475', '#CAD6DE'
-white = '#FFFFFF'
-L, R = 56, 1024
 repo = 'https://github.com/AndriiKuzmychenko/sturdy-happiness'
 raw = pd.read_csv(base / 'results/audit.csv', index_col=0)
 train_all = pd.read_csv(base / 'sample.csv.gz', keep_default_na=False)
 train = train_all[train_all.grp.str[1].isin(list('0123456789'))]
 counts = train.category.value_counts()
-metrics = pd.read_csv(base / 'results/metrics.csv', index_col=[0,1])
-by_class = pd.read_csv(base / 'results/by_class.csv', index_col=[0,1])
-cm = pd.read_csv(base / 'results/matrix.csv', index_col=[0,1]).loc['test_2025']
-review = pd.read_csv(base / 'results/review.csv', index_col=[0,1]).loc['test_2025']
-# Przerwij, jeśli zmieniono dane. Komentarze do liczb wymagają wtedy nowej interpretacji.
+metrics = pd.read_csv(base / 'results/metrics.csv', index_col=[0, 1])
+by_class = pd.read_csv(base / 'results/by_class.csv', index_col=[0, 1])
+cm = pd.read_csv(base / 'results/matrix.csv', index_col=[0, 1]).loc['test_2025']
+review = pd.read_csv(base / 'results/review.csv', index_col=[0, 1]).loc['test_2025']
+# Komentarze i przykłady odnoszą się do dostarczonych prób.
 assert len(train) == 48351 and cm.values.sum() == 12324
 assert cm.loc['DBT','EC'] == 207 and cm.EC.sum() == 1416
-assert review.wykryte.iloc[-1] == 568 and cm.values.trace() == 11530
-assert math.isclose(metrics.loc[('test_2025','SVM'), 'macro_f1'], .9128, abs_tol=.00005)
+assert list(review.kontrole) == [2464]*3 and int(review.wykryte.iloc[-1]) == 568
+assert cm.values.trace() == 11530 and round(metrics.loc[('test_2025','SVM'),'macro_f1'],4) == .9128
+
+ink, green, grey = '#15221B', '#174F2B', '#40584D'
+light, faded, warm, rule = '#E5F0E7', '#F3F6F4', '#994724', '#BFCEC2'
+L, R = 43, 677
+width = fm.stringWidth
 
 
 def num(n):
@@ -45,196 +49,281 @@ def dec(v, digits=4):
 
 
 def pct(v):
-    return dec(v*100, 1) + '%'
+    return dec(v*100, 1)+'%'
 
 
-def text(x, y, value, size=20, font='A', color=navy, right=False, width=None):
+def text(x, y, value, size=17, font='A', color=ink, align='left', limit=634):
+    """Współrzędne liczone od górnej krawędzi. Wartość y wyznacza linię bazową."""
     value = str(value)
-    w = fm.stringWidth(value, font, size)
-    if right:
-        x -= w
-    if x < L-1 or x+w > R+1 or y < 15 or y+size > 600 or (width and w>width):
-        raise ValueError((pdf.getPageNumber(), value, x, w, width))
+    w = width(value, font, size)
+    x -= {'left': 0, 'right': w, 'center': w/2}[align]
+    if x < L-1 or x+w > R+1 or y > 525 or w > limit+.1:
+        raise ValueError((pdf.getPageNumber(), value, x, w, limit))
     pdf.setFillColor(color)
     pdf.setFont(font, size)
-    pdf.drawString(x, y, value)
+    pdf.drawString(x, 540-y, value)
 
 
-def para(x, y, value, width, size=19, font='A', color=grey, maxlines=3):
-    lines = simpleSplit(value, font, size, width)
-    if len(lines)>maxlines:
-        raise ValueError((pdf.getPageNumber(), lines))
-    for k, s in enumerate(lines):
-        text(x, y-k*size*1.38, s, size, font, color, width=width)
+def wrap(value, size, font, cap):
+    # Liczby z grupami tysięcy i krótkie przyimki pozostają w jednym wierszu.
+    value = re.sub(r'(?<=\d) (?=\d{3}\b)', '\xa0', value)
+    value = re.sub(r'\b([aiouwzAIoUWZ]) ', r'\1'+'\xa0', value)
+    lines = []
+    line = ''
+    for token in value.split(' '):
+        candidate = (line+' '+token).strip()
+        if line and width(candidate,font,size) > cap:
+            lines.append(line)
+            line = token
+        else:
+            line = candidate
+    lines.append(line)
+    return lines
 
 
-def rule(y, start=L, end=R):
-    pdf.setStrokeColor(line)
-    pdf.setLineWidth(.9)
-    pdf.line(start, y, end, y)
+def para(x,y,value,cap=634,size=17,font='A',color=ink,lines=3,leading=None):
+    rows = wrap(value,size,font,cap)
+    if len(rows)>lines:
+        raise ValueError((pdf.getPageNumber(),rows))
+    for k,s in enumerate(rows):
+        text(x, y+k*(leading or size*1.27), s, size, font, color, limit=cap)
 
 
-def page(title, intro):
-    pdf.bookmarkPage(str(pdf.getPageNumber()))
-    pdf.addOutlineEntry(title, str(pdf.getPageNumber()))
-    text(L, 521, title, 32, 'B')
-    para(L, 475, intro, R-L, 19, maxlines=2)
+def bar(x, top, w, h, color):
+    pdf.setFillColor(color)
+    pdf.rect(x,540-top-h,w,h,stroke=0,fill=1)
+
+
+def page(title, subtitle, size=32):
+    i = pdf.getPageNumber()
+    pdf.bookmarkPage(str(i))
+    pdf.addOutlineEntry(subtitle, str(i))
+    # Położenie i rozmiar grafiki ze wzorca UEP, w punktach PowerPoint.
+    pdf.drawImage(str(base/'szablon/naglowek.jpg'),8.5,540-85.25,711.5,76.125)
+    text(362.8,73,title,size,'A','#111111','center',453)
+    text(L,131,subtitle,22,'B',green)
 
 
 def finish(source):
-    rule(49)
-    text(L, 24, source, 11, 'A', muted)
-    text(R, 24, str(pdf.getPageNumber()), 12, 'B', navy, True)
+    bar(L,496,R-L,.7,rule)
+    text(L,517,source,10.5,'A',grey,limit=600)
+    text(R,518,pdf.getPageNumber(),12,'B',green,'right')
     pdf.showPage()
 
 
-def item(y, label, explanation):
-    text(L,y,label,20,'B',teal,width=292)
-    para(366,y,explanation,R-366,19,maxlines=3)
+def point(top,title,body):
+    text(L,top,title,17,'B',green,limit=171)
+    para(226,top,body,451,size=17,lines=4)
 
 
-def note(value):
-    para(L,121,value,R-L,19,'B',navy,2)
+def note(value,y=432):
+    bar(L,y-16,3,44,green)
+    para(L+14,y,value,620,17,'B',ink,2)
 
 
-def table(headers, rows, xpos, top=392, dy=48, highlight=None):
+def table(headers, rows, xpos, top=164, dy=39, highlight=None, matrix=False):
     for i, row in enumerate([headers]+rows):
-        y = top-i*dy
+        y = top + dy*i
         accent = (i == highlight)
-        color = teal if accent else (muted if not i else navy)
-        for j, s in enumerate(row):
-            text(xpos[j], y, s, 16 if not i else 20,
-                 'B' if accent or not i else 'A',color,j>0)
-        rule(y-14)
+        bar(L,y,R-L,dy,green if i==0 else (light if accent else faded if i%2 else '#FFFFFF'))
+        for j,s in enumerate(row):
+            diagonal = matrix and i and i==j
+            if diagonal:
+                start = 222 if j == 1 else xpos[j-1]+12
+                bar(start,y,xpos[j]+12-start,dy,'#D6EAD9')
+            font = 'B' if accent or not i or diagonal else 'A'
+            color = '#FFFFFF' if not i else green if accent or diagonal else ink
+            size = 14.5 if not i else 16.5
+            text(xpos[j],y+dy/2+size*.35,s,size,font,color,'right' if j else 'left')
+        bar(L,y+dy,R-L,.5,rule)
 
 
-def bars(values, maximum, top=373, dy=78, start=319, end=898):
+def bars(values, maximum, top=220, step=57, start=218, end=596):
     for i,(name, val, desc, color) in enumerate(values):
-        y = top-i*dy
-        text(L,y,name,19,'B',color,width=start-L-10)
-        width = (end-start)*val/maximum
-        pdf.setFillColor(color)
-        pdf.rect(start,y-4,width,23,stroke=0,fill=1)
-        text(start+width+13,y,desc,18,'B',color)
+        y = top+i*step
+        text(L,y,name,16,'B',ink,limit=start-L-6)
+        w = (end-start)*val/maximum
+        bar(start,y-15,w,19,color)
+        text(start+w+10,y,desc,16,'B',color)
 
 
 def link(x,y,label,url):
-    text(x, y, label, 17, 'B', teal)
-    w = fm.stringWidth(label,'B',17)
-    pdf.linkURL(url,(x,y-4,x+w,y+20),relative=0,thickness=0)
+    text(x,y,label,15.5,'B',green)
+    w=width(label,'B',15.5)
+    bar(x,y+3,w,.65,green)
+    pdf.linkURL(url,(x,540-y-5,x+w,540-y+16),relative=0,thickness=0)
 
 
-# Okładka
-pdf.setFillColor(navy)
-pdf.rect(0,0,1080,608,fill=1,stroke=0)
-text(L,535,'Uniwersytet Ekonomiczny w Poznaniu',19,'A',white)
-text(L,501,'Podstawy sztucznej inteligencji',19,'A','#A9DED1')
-text(L,363,'Klasyfikacja instrumentów',50,'B',white)
-text(L,298,'finansowych na podstawie nazw',50,'B',white)
-text(L,227,'Porównanie metod na danych funduszy z raportów SEC N-PORT',23,'A',white)
-text(L,81,'Andrii Kuzmychenko',22,'B',white)
+# 1. Strona tytułowa
+pdf.drawImage(str(base/'szablon/okladka.jpg'),0,301,720,239)
+text(360,277,'Raport z realizacji projektu',20,'A',green,'center')
+text(360,337,'Klasyfikacja instrumentów',36,'B','#303330','center')
+text(360,380,'finansowych na podstawie nazw',36,'B','#303330','center')
+text(360,465,'Przedmiot: podstawy sztucznej inteligencji',20,'A','#111111','center')
 pdf.showPage()
 
-page('Jak uzupełnić brakującą kategorię?', 'Analityk zna nazwę instrumentu w kartotece funduszu. Potrzebuje podpowiedzi, którą kategorię przypisać i które wpisy sprawdzić w pierwszej kolejności.')
-item(376,'Przykład','Dla nazwy FANNIE MAE POOL FN DD1888 model wskazał klasę hipoteczną. W raporcie funduszu widnieje ogólna kategoria długu.')
-item(272,'Cel badania','Porównać zgodność podpowiedzi z raportami funduszy i sprawdzić, ile rozbieżności obejmie kontrola jednej piątej wpisów.')
-item(161,'Projekt indywidualny','Andrii Kuzmychenko wybrał temat i cel badania. Codex przygotował kod, wykonał obliczenia oraz opracował analizę i prezentację.')
-finish('Przykład z testu zewnętrznego, IV kw. 2025 r. Limit kontroli to założenie dydaktyczne.')
+# 2. Autor i faktyczny podział pracy
+page('Autor projektu','Projekt indywidualny')
+text(L,196,'Andrii Kuzmychenko',31,'A',ink)
+text(L,227,'Uniwersytet Ekonomiczny w Poznaniu',18,'A',grey)
+bar(L,265,R-L,1,rule)
+point(309,'Wybór tematu','Samodzielnie wybrano temat projektu i określono cel badania.')
+point(405,'Wsparcie AI','Kod, obliczenia, analizę i prezentację przygotowano z wykorzystaniem narzędzia Codex.')
+finish('Podstawy sztucznej inteligencji. Raport z realizacji projektu.')
 
-page('Co oznacza jeden rekord?', 'Fundusze raportują pozycje w portfelach. Ten sam instrument może występować w wielu raportach, dlatego jednostką analizy jest jeden kod CUSIP.')
-item(375,'Wejście modelu','Nazwa emisji lub opis inwestycji z pola ISSUER_TITLE. Pytanie dotyczy kartoteki przygotowanej po zakończeniu kwartału.')
-item(267,'Odpowiedź','Pole ASSET_CAT rozróżnia m.in. akcje zwykłe (EC), instrumenty dłużne (DBT) i papiery zabezpieczone kredytami hipotecznymi (ABS-MBS).')
-item(154,'Zakres','Badanie obejmuje te trzy klasy. N-PORT wyodrębnia ABS-MBS, choć ekonomicznie są to również instrumenty dłużne.')
-finish('SEC, Form N-PORT Data Sets, tabela 5.10. CUSIP Global Services, opis identyfikatora.')
+# 3. Pytanie badawcze
+page('Opis problemu','Czy z nazwy można odtworzyć kategorię instrumentu?')
+para(L,177,'W kartotece funduszu dostępny jest opis emisji, ale brakuje jej kategorii. W projekcie sprawdzono, czy na podstawie samego opisu można wskazać klasę zgodną z raportem funduszu.',lines=3)
+text(L,273,'Przykład z testu zewnętrznego',17,'B',green)
+table(['Nazwa instrumentu','Wskazanie SVM','Raport funduszu'],
+      [['FANNIE MAE POOL FN DD1888','ABS-MBS','DBT']], [55,484,665],top=289,dy=41)
+note('Model wskazał papiery hipoteczne, a fundusz zgłosił ogólną kategorię długu. Które takie wpisy warto sprawdzić w pierwszej kolejności?',419)
+finish('Źródło: wydanie SEC N-PORT z IV kwartału 2025 r. Kolumny ISSUER_TITLE i ASSET_CAT.')
 
-page('Od raportów do próby badawczej', 'W obu wydaniach filtr formatu wymaga ośmiu liter lub cyfr i cyfry na końcu. Pomijamy prefiksy 000000 i 999999 oraz kody o sprzecznych kategoriach.')
-table(['Etap','IV kw. 2024','IV kw. 2025'],
-      [[label, num(raw.loc[2024,k]),num(raw.loc[2025,k])]
-       for k,label in [('pozycje','Pozycje w raportach'),('format_CUSIP','Pozycje po filtrze CUSIP'),
-                       ('kody','Odrębne kody'),('konflikty','W tym kody z konfliktem kategorii'),
-                       ('kwalifikacja','Kody z jednej z trzech klas i z opisem')]],
-      [L,790,R],top=393,dy=45,highlight=5)
-note('Dla każdego kodu wybieramy najczęstszy oczyszczony opis. Przy remisie decyduje kolejność alfabetyczna.')
-finish('SEC N-PORT, wydania kwartalne 2024 i 2025. Filtr sprawdza format bez weryfikacji cyfry kontrolnej.')
+# 4–7. Eksploracyjna analiza danych
+page('EDA: analiza danych','Jeden kod CUSIP odpowiada jednej obserwacji')
+para(L,177,'Wykorzystano publiczne raporty funduszy N-PORT udostępniane przez amerykańską komisję nadzoru nad rynkiem papierów wartościowych (SEC). Pozycje z tym samym kodem CUSIP połączono w jeden rekord.',lines=3)
+table(['Pole w raporcie','Rola w analizie'],[
+    ['ISSUER_CUSIP','Identyfikacja instrumentu i grupowanie emisji'],
+    ['ISSUER_TITLE','Opis instrumentu, jedyna cecha modelu'],
+    ['ASSET_CAT','Kategoria podana przez fundusz']],
+    [55,665],top=244,dy=37)
+note('Dla każdego kodu wybrano najczęstszy opis po ujednoliceniu pisowni. W przypadku remisu decydowała kolejność alfabetyczna.')
+finish('Źródło: SEC, Form N-PORT Data Sets. Tabela FUND_REPORTED_HOLDING, punkt 5.10 dokumentacji.')
 
-page('Jak oddzieliliśmy nowe nazwy od znanych?', 'Pierwszych sześć znaków CUSIP łączy powiązane emisje. Skrót prefiksu przypisuje całą grupę do jednej części. Model otrzymuje wyłącznie tekst.')
-item(378,'Próba 2024','Wybraliśmy 75 574 kody z około jednej czwartej grup. Z walidacji i testu wykluczyliśmy 6 572 wpisy o nazwach widzianych wcześniej.')
-item(260,'Podział 2024','Trening obejmuje 48 351 kodów, walidacja 11 086, a test 9 565. Słownik i wagi fragmentów tekstu powstają tylko na treningu.')
-item(154,'Nowa próba 2025','Pozostaje 12 324 kodów, których prefiks i wybrana nazwa nie pojawiły się w całej tabeli z IV kwartału 2024 r.')
-finish('Wyniki 2024 były znane z pilotażu. Protokół oceny na danych z 2025 r. zapisano przed nowym testem.')
+page('EDA: jakość danych','Od pozycji w portfelach do zbioru instrumentów')
+table(['Etap kwalifikacji','IV kw. 2024','IV kw. 2025'],
+      [[label,num(raw.loc[2024,k]),num(raw.loc[2025,k])]
+       for k,label in [('pozycje','Pozycje w raportach'),('format_CUSIP','Pozycje po sprawdzeniu formatu CUSIP'),
+                       ('kody','Odrębne kody'),('konflikty','W tym kody o sprzecznych kategoriach'),
+                       ('kwalifikacja','Kody z opisem w trzech badanych klasach')]],
+      [55,525,665],top=151,dy=38,highlight=5)
+note('Jeśli temu samemu kodowi przypisano różne kategorie, nie można było ustalić jednej poprawnej odpowiedzi. Takie przypadki pominięto.',422)
+finish('Źródło: SEC N-PORT. Sprawdzono format kodu z pominięciem cyfry kontrolnej. Kwartał oznacza wydanie danych.')
 
-page('Akcje stanowią 6,5% zbioru treningowego', 'Udział każdej klasy wśród 48 351 instrumentów treningowych. Model wybierający zawsze DBT miałby ponad połowę trafień, ale pominąłby wszystkie akcje.')
+page('EDA: struktura klas','Akcje stanowiły 6,5% zbioru uczącego')
+text(L,171,'Udział trzech klas wśród 48 351 instrumentów z IV kwartału 2024 r.',16,'A',grey)
 bars([(name,counts[k]/len(train),pct(counts[k]/len(train)),color) for k,name,color in
-      [('DBT','Dług (DBT)',navy),('ABS-MBS','Hipoteczne (ABS-MBS)',teal),('EC','Akcje (EC)',rust)]],.6)
-note('Każda klasa otrzymuje równą wagę w ocenie Macro F1. Podczas uczenia modele nadają większą wagę przykładom z rzadszych klas.')
-finish('SEC N-PORT, IV kw. 2024 r. Trening obejmuje 26 077 DBT, 19 137 ABS-MBS oraz 3 137 EC.')
+      [('DBT','Dług (DBT)',green),('ABS-MBS','Hipoteczne (ABS-MBS)','#447965'),('EC','Akcje (EC)',warm)]],.6)
+para(L,379,'W formularzu N-PORT papiery zabezpieczone kredytami hipotecznymi (ABS-MBS) stanowią odrębną kategorię.',size=15,color=grey,lines=2)
+note('Przypisanie DBT każdemu wpisowi dałoby ponad połowę trafień mimo pominięcia wszystkich akcji. Dlatego każda klasa ma równą wagę w Macro F1.',447)
+finish('Źródło: zbiór uczący. Liczebności klas wynoszą 26 077 dla DBT, 19 137 dla ABS-MBS i 3 137 dla EC.')
 
-page('Jedna nazwa może opisywać wiele emisji', 'W treningu 48 351 kodom odpowiada 25 305 różnych nazw. Ten sam tekst bywa wspólny dla różnych rodzajów instrumentów.')
-item(371,'2 764 kody','Tyle razy pojawia się FANNIE MAE POOL. Przy losowym podziale treningu 54,9% wierszy w wydzielonej próbie miało nazwę obecną po drugiej stronie.')
-item(260,'128 nazw','Tyle nazw występuje pod różnymi kodami w kilku klasach. Przykładem jest ORIX CORP.')
-item(151,'Konsekwencja','Przy identycznych opisach model zwraca tę samą klasę. Analityk może potrzebować dokumentacji emisji.')
-finish('SEC N-PORT, IV kw. 2024 r. Powtórzenie nazwy pod różnymi kodami to inna sytuacja niż konflikt klas dla jednego kodu.')
+page('EDA: nazwy instrumentów','Na 48 351 kodów przypadało 25 305 różnych nazw',30)
+point(192,'Powtarzalność','Opis FANNIE MAE POOL wystąpił w zbiorze uczącym 2 764 razy. Inne emisje mogą więc mieć dokładnie tę samą nazwę.')
+point(293,'Niejednoznaczność','W 128 przypadkach pod jedną nazwą wystąpiły różne kody i kategorie. Przykładem jest ORIX CORP. Sam opis nie wystarcza do rozróżnienia takich emisji.')
+note('Przy losowym podziale zbioru uczącego na części 80% i 20% aż 54,9% wpisów w mniejszej części miało nazwę obecną również w większej.',428)
+finish('Źródło: demonstracja na zbiorze uczącym z 2024 r. Właściwy podział przeprowadzono według grup emisji.')
 
-page('Czy proste reguły wystarczą?', 'Każda metoda rozwiązuje to samo zadanie na tych samych nazwach. Najmocniejszym prostym punktem odniesienia jest słownik 978 słów z treningu.')
-item(373,'Klasa większościowa','Każdy rekord otrzymuje DBT, czyli najczęstszą klasę treningową.')
-item(284,'Ręczne reguły','Najpierw szukamy oznaczeń hipotecznych, później długu lub roku. Przy braku wskazówki wybieramy EC. Ta reguła często myli dług z akcjami.')
-item(166,'Słownik z treningu','Słowo musi wystąpić w co najmniej 15 opisach, z których co najmniej 90% ma tę samą klasę. Wygrywa największa zgodność. Bez hasła wybieramy DBT.')
-finish('Przykład z treningu. Wśród 7 438 kodów ze słowem POOL odsetek ABS-MBS wynosi 95,5%.')
+# 8. Miary
+page('Ocena wyników','Jak interpretować jakość klasyfikacji?')
+point(185,'Precyzja','Jaki odsetek wpisów oznaczonych przez model jako akcje stanowią akcje według raportów funduszy?')
+point(260,'Pełność','Jaki odsetek wszystkich akcji zgłoszonych przez fundusze model rozpoznał prawidłowo?')
+point(334,'F1 i Macro F1','F1 to średnia harmoniczna precyzji i pełności. Macro F1 to średnia arytmetyczna F1 trzech klas. Na tej podstawie wybrano model na zbiorze walidacyjnym.')
+note('Trafność określa udział poprawnych wskazań we wszystkich rekordach. Największy wpływ na trafność mają klasy z największą liczbą obserwacji.',441)
+finish('Źródło: dokumentacja scikit-learn, Classification metrics. Odnośniki do definicji znajdują się na końcu raportu.')
 
-page('Jak model rozpoznaje fragmenty nazw?', 'TF-IDF przypisuje wagi fragmentom słów o długości 3 lub 4 znaków. W słowie BOND model widzi m.in. BON, OND i BOND. Częste fragmenty dostają niższą wagę IDF.')
-item(366,'Regresja logistyczna','Z ważonej sumy cech dla każdej klasy model wyznacza prawdopodobieństwa. Wskazuje klasę z największą wartością.')
-item(257,'Liniowy SVM','Dla każdej klasy maszyna wektorów nośnych szuka granicy z dużym marginesem względem pozostałych klas. Wygrywa najwyższy wynik.')
-item(150,'Założenia','Oba modele zakładają liniowe granice w przestrzeni cech. Kara L2 ogranicza wielkość współczynników. Siłę regularyzacji określa C = 1.')
-finish('Scikit-learn, TfidfVectorizer, LogisticRegression i LinearSVC. Słownik zawiera 18 000 fragmentów.')
+# 9–10. Metody
+page('Opis zastosowanych metod','Z czym porównano modele?',30)
+point(184,'Najliczniejsza klasa','Każdemu instrumentowi przypisano DBT. To najczęstsza kategoria w zbiorze uczącym.')
+point(260,'Reguły ręczne','Szukano m.in. skrótu MBS, a następnie słów BOND lub NOTE oraz oznaczeń roku. Gdy nie znaleziono wskazówki, przypisywano EC.')
+point(353,'Słownik','Uwzględniono słowa występujące w co najmniej 15 nazwach, z których przynajmniej 90% należało do jednej klasy. W przypadku braku hasła wybierano DBT.')
+para(L,455,'Przykład: słowo POOL wystąpiło przy 7 438 kodach. W 95,5% przypadków w raporcie widniała kategoria ABS-MBS.',size=15,font='B',color=green,lines=2)
+finish('Słownik zbudowano wyłącznie na zbiorze uczącym. Zawiera 978 haseł.')
 
-page('Jak oceniamy podpowiedzi?', 'Dla każdej kategorii osobno liczymy precyzję i pełność. Odpowiadają one na dwa różne pytania o te same poprawne rozpoznania.')
-item(380,'Precyzja','Ile spośród wszystkich wskazań akcji zgadza się z raportem? Mianownikiem jest liczba wskazań modelu.')
-item(279,'Pełność','Ile spośród wszystkich akcji w raportach rozpoznaje model? Mianownikiem jest liczba raportowanych akcji.')
-item(177,'F1 i Macro F1','F1 to średnia harmoniczna precyzji i pełności. Macro F1 to średnia arytmetyczna F1 trzech klas. Najwyższy wynik na walidacji decyduje o wyborze modelu.')
-finish('Scikit-learn, Classification metrics. Trafność oznacza udział poprawnych odpowiedzi we wszystkich rekordach.')
+page('Opis zastosowanych metod','Jak zamieniono opis instrumentu na liczby?',30)
+para(L,177,'Za pomocą TF-IDF przekształcono nazwy w cechy liczbowe. Uwzględniono częstość fragmentów słów w danej nazwie (TF) i zmniejszono wagę fragmentów powszechnych w całym zbiorze uczącym (IDF).',lines=3)
+text(L,260,'Przykład',17,'B',green)
+text(226,260,'W słowie BOND występują m.in. BON, OND i BOND.',17)
+point(318,'Regresja logistyczna','Z ważonej sumy cech model wyznacza prawdopodobieństwa klas. Wygrywa klasa o najwyższym prawdopodobieństwie.')
+point(407,'Liniowy SVM','Maszyna wektorów nośnych szuka granicy z dużym marginesem między każdą klasą a pozostałymi. Wybiera klasę o najwyższym wyniku.')
+finish('Oba modele mają liniowe granice w przestrzeni 18 000 cech TF-IDF. Zastosowano regularyzację L2, C = 1.')
 
-page('SVM osiągnął najwyższy wynik na walidacji', 'W każdej kolumnie porównujemy Macro F1 metod na wspólnym zbiorze. Po wyborze modelu parametry pozostały bez zmian.')
-names = [('Większość','Zawsze DBT'),('Reguły','Reguły ręczne'),('Słownik','Słownik z treningu'),
+# 11–12. Eksperymenty
+page('Eksperymenty','Jak ograniczono ryzyko zapamiętania nazw?')
+para(L,178,'Pierwszych sześć znaków CUSIP łączy powiązane emisje. Każdą grupę przypisano w całości do jednej części danych. Z walidacji i testu usunięto 6 572 wpisy z nazwami obecnymi już w innych częściach.',lines=3)
+table(['Część próby 2024','Liczba kodów','Zastosowanie'],[
+    ['Zbiór uczący','48 351','Budowa słownika i uczenie modeli'],
+    ['Walidacja','11 086','Wybór metody według Macro F1'],
+    ['Test wewnętrzny','9 565','Ocena na wydzielonych kodach']],
+    [55,341,665],top=252,dy=35)
+note('Model otrzymywał tylko tekst. Prefiks służył do podziału danych, a rzeczywista kategoria do uczenia i późniejszej oceny.',432)
+finish('Źródło: wydanie SEC N-PORT z IV kwartału 2024 r. Wybrano 75 574 kody z około jednej czwartej grup.')
+
+page('Eksperymenty','Jak sprawdzono model na nowych instrumentach?')
+point(186,'Punkt wyjścia','Wyniki z 2024 r. były już znane z pilotażu. Przed oceną kolejnego okresu zapisano kryteria testu i zachowano ustawienia obu modeli.')
+point(281,'Nowe kody i nazwy','Spośród 320 550 kodów z 2025 r. wybrano 12 324. Ani ich prefiksy, ani wybrane nazwy po ujednoliceniu pisowni nie występowały w całej tabeli z 2024 r.')
+point(391,'Wpływ powtórzeń','W dodatkowym porównaniu każda nazwa miała łącznie wagę 1. Jeżeli występowała przy pięciu kodach, każdy z nich otrzymywał wagę 1/5.')
+finish('Źródło: plan testu zewnętrznego oraz wydania SEC N-PORT z IV kwartału 2024 i 2025 r.')
+
+# 13–17. Wyniki
+page('Analiza uzyskanych wyników','SVM uzyskał najwyższe Macro F1 na walidacji',29)
+names = [('Większość','Zawsze DBT'),('Reguły','Reguły ręczne'),('Słownik','Słownik ze zbioru uczącego'),
          ('Regresja','Regresja logistyczna'),('SVM','Liniowy SVM')]
 table(['Metoda','Walidacja 2024','Test 2024','Test 2025'],
       [[label]+[dec(metrics.loc[(p,k),'macro_f1']) for p in ['walidacja','test_2024','test_2025']]
-       for k,label in names], [L,609,815,R], top=400,dy=45,highlight=5)
-note('Na teście 2024 oba modele dały niemal identyczny wynik. W 2025 r. SVM wyprzedził słownik o 0,190 punktu Macro F1.')
-finish('Walidacja obejmuje 11 086 kodów, test 2024 obejmuje 9 565 kodów, a test 2025 obejmuje 12 324 kody.')
+       for k,label in names], [55,415,540,665], top=155,dy=39,highlight=5)
+note('W teście z 2024 r. oba modele osiągnęły niemal identyczny wynik. W 2025 r. Macro F1 dla SVM było o 0,1897 wyższe niż dla słownika.',428)
+finish('Źródło: wyniki eksperymentu. W obrębie każdej kolumny wszystkie metody oceniono na tych samych kodach.')
 
-page('Wynik zależy od kategorii instrumentu', 'Test zewnętrzny z IV kwartału 2025 r. Liniowy SVM przypisał kategorię zgodną z raportem w 11 530 z 12 324 przypadków. Trafność wyniosła 93,6%.')
+page('Analiza uzyskanych wyników','Jakie pomyłki zdarzały się najczęściej?',29)
+para(L,173,'Wiersze oznaczają klasy zgłoszone przez fundusze, a kolumny wskazania SVM. Zielone pola na przekątnej pokazują zgodne odpowiedzi.',size=16,lines=2)
+table(['Kategoria w raporcie','Model: EC','Model: DBT','Model: ABS-MBS'],
+      [[key]+[num(x) for x in row] for key,row in cm.iterrows()], [55,351,489,665],top=223,dy=40,matrix=True)
+note('W 207 przypadkach model wskazał akcje zamiast DBT, a w 203 przypadkach DBT zamiast ABS-MBS. To łącznie 410 z 794 rozbieżności.',429)
+finish('Źródło: macierz pomyłek liniowego SVM, test zewnętrzny z IV kwartału 2025 r., 12 324 instrumenty.')
+
+page('Analiza uzyskanych wyników','Dlaczego precyzja i pełność dla akcji są różne?',29)
 table(['Klasa','Liczba kodów','Precyzja','Pełność','F1'],
       [[key, num(row.liczba),pct(row.precyzja),pct(row.pelnosc),dec(row.f1,3)]
-       for key,row in by_class.loc['test_2025'].iterrows()], [L,426,650,855,R],top=385,dy=54,highlight=1)
-note('Dla akcji precyzja była najniższa. Na 1 416 wskazań EC raport potwierdzał 1 183. Liczbę 233 pomyłek znamy dopiero po porównaniu z raportem.')
-finish('SEC N-PORT, IV kw. 2025 r. Każdy kod ma taką samą wagę przy liczeniu trafności.')
+       for key,row in by_class.loc['test_2025'].iterrows()], [55,288,426,552,665],top=161,dy=37,highlight=1)
+point(357,'Precyzja 83,5%','Model wskazał 1 416 akcji. Z tej liczby 1 183 wskazania zgadzały się z raportem.')
+point(432,'Pełność 86,7%','W raportach wystąpiły 1 364 akcje. Spośród nich model rozpoznał 1 183.')
+finish('Źródło: test zewnętrzny 2025. Łącznie 11 530 poprawnych wskazań na 12 324 instrumenty, czyli 93,6% trafności.')
 
-page('Jakie pomyłki zdarzały się najczęściej?', 'Macierz pomyłek SVM. Wiersze oznaczają klasy z raportów, a kolumny wskazania modelu. Na przekątnej widać zgodne odpowiedzi.')
-table(['Raport','Model wskazał EC','DBT','ABS-MBS'],
-      [[key]+[num(x) for x in row] for key,row in cm.iterrows()], [L,518,760,R],top=380,dy=51)
-note('Model uznał 207 instrumentów DBT za akcje i 203 papiery ABS-MBS za DBT. Te dwa kierunki odpowiadają łącznie za 410 z 794 rozbieżności.')
-finish('SEC N-PORT, IV kw. 2025 r. Rozbieżność z raportem wymaga sprawdzenia w niezależnej kartotece.')
+page('Analiza uzyskanych wyników','Jak ustalono kolejność kontroli?',29)
+para(L,179,'Dla każdego wpisu obliczono różnicę między dwoma najwyższymi wynikami SVM. Im mniejsza różnica, tym mniej jednoznaczne wskazanie. Wpisy z najmniejszą różnicą trafiały do kontroli jako pierwsze.')
+table(['Przykład','Najwyższy wynik','Drugi wynik','Różnica'],
+      [['Wpis A','1,05','1,02','0,03'],['Wpis B','1,05','0,10','0,95']],
+      [55,347,514,665],top=268,dy=36,highlight=1)
+note('W tym przykładzie pierwszeństwo ma wpis A. Różnica 0,03 opisuje odstęp między wynikami. Nie oznacza 3% prawdopodobieństwa błędu.',421)
+finish('Przykład ilustracyjny. W badaniu kolejność ustalono wyłącznie na podstawie wyników modelu.')
 
-page('Które wpisy sprawdzić w pierwszej kolejności?', 'Im mniejsza różnica dwóch najwyższych wyników SVM, tym trudniej rozstrzygnąć między klasami. Wykorzystujemy tę różnicę do ustalenia kolejności kontroli.')
-item(372,'Budżet kontroli','Analityk może sprawdzić 20% wpisów, czyli 2 464 z 12 324 po zaokrągleniu w dół. To założenie do ćwiczenia.')
-item(262,'Dwie alternatywy','Analityk losuje wpisy z całej próby albo sprawdza 1 416 wskazań akcji, a następnie losuje 1 048 innych wpisów.')
-item(151,'Ocena','Liczymy rozbieżności z raportem objęte kontrolą. Dla kolejek z losowaniem podajemy oczekiwaną liczbę wykryć przy tej samej liczbie kontroli.')
-finish('Wyniki SVM służą do szeregowania przypadków. Nie interpretujemy ich jako prawdopodobieństw.')
+page('Analiza uzyskanych wyników','Kontrola 20% wpisów objęła 71,5% rozbieżności',29)
+para(L,175,'Założono możliwość sprawdzenia 2 464 z 12 324 wpisów. Poniżej podano liczbę rozbieżności objętych kontrolą w trzech wariantach.',size=16,lines=2)
+bars([('Losowanie',review.wykryte.iloc[0],'ok. 159','#65776D'),
+      ('Najpierw akcje',review.wykryte.iloc[1],'ok. 287','#427B64'),
+      ('Mała różnica SVM',review.wykryte.iloc[2],'568',green)],600,top=239,step=52,start=213)
+para(L,384,'W wariancie z pierwszeństwem akcji sprawdzono wszystkie 1 416 wskazań EC i doliczono oczekiwany wynik losowania 1 048 innych wpisów.',size=14.5,color=grey,lines=2)
+note('W kolejce SVM znalazło się 568 z 794 rozbieżności. Przy tej samej liczbie kontroli to około 281 więcej niż w wariancie z pierwszeństwem akcji.',451)
+finish('Test zewnętrzny 2025. Dla obu wariantów z losowaniem podano wartości oczekiwane. Limit przyjęto do ćwiczenia.')
 
-page('W kolejce znalazło się 71,5% rozbieżności', 'Liczba rozbieżności z kategorią w raporcie wśród 2 464 wpisów skierowanych do kontroli. Model i budżet są takie same dla każdej kolejki.')
-bars([('Losowanie',review.wykryte.iloc[0],'ok. 159',grey),
-      ('Najpierw akcje',review.wykryte.iloc[1],'ok. 287',navy),
-      ('Mała różnica SVM',review.wykryte.iloc[2],'568',teal)],600,top=370,dy=80)
-note('Poza kolejką pozostało 226 z 794 rozbieżności. Wynik uzasadnia pilotaż z udziałem analityka. Nie daje podstaw do automatycznej akceptacji reszty.')
-finish('Test zewnętrzny 2025. Przy losowaniu oczekujemy 2 464 × 794 / 12 324 = 158,75 rozbieżności.')
+# 18. Krzywa z czwartego notatnika zawiera pomiary dla wszystkich rozmiarów kolejki.
+page('Analiza uzyskanych wyników','Co oznacza 568 rozbieżności w praktyce?',29)
+book = json.loads((base/'04_test.ipynb').read_text('utf8'))
+curve = next(output['data']['image/png'] for c in book['cells'] if 'cumsum()' in ''.join(c['source']) for output in c.get('outputs',[])
+             if 'image/png' in output.get('data',{}))
+picture = ImageReader(io.BytesIO(base64.b64decode(curve)))
+w, h = picture.getSize()
+pdf.drawImage(picture,90,540-147-540*h/w,540,540*h/w,mask='auto')
+note('Kontrolą objęto 568 z 794 rozbieżności (71,5%). Te same 568 przypadków stanowiło 23,1% spośród 2 464 sprawdzonych wpisów.',442)
+finish('Źródło: test zewnętrzny 2025. Linia przerywana przedstawia oczekiwany wynik losowania przy danej liczbie kontroli.')
 
-page('Co ogranicza wiarygodność wyniku?', 'Test odpowiada na pytanie o trzy kategorie i nowe nazwy w dwóch wydaniach N-PORT. Nie obejmuje wszystkich instrumentów ani wszystkich sposobów zapisu.')
-item(373,'Powtórzenia','W 2025 r. 12 324 kodom odpowiadało 9 496 nazw. Gdy każda nazwa dostaje łącznie wagę 1, Macro F1 SVM wynosi 0,9129 zamiast 0,9128.')
-item(260,'Dobór próby','Pomijamy kody ze sprzecznymi etykietami. Prefiks może nie rozdzielać całych grup kapitałowych. Warunki kwalifikacji do obu testów są różne.')
-item(152,'Kolejny krok','W pilotażu analityk powinien sprawdzać także losową część pozostałych wpisów, potwierdzać kategorie w innym źródle i mierzyć czas pracy.')
-finish('Nie znamy kosztu błędów ani faktycznego czasu kontroli. Wyników nie przeliczamy na oszczędności.')
+# 19–20. Rekomendacja
+page('Rekomendacja','Model może wspierać wybór wpisów do kontroli')
+point(189,'Co się udało?','Na nowej próbie obie metody uczenia maszynowego osiągnęły wyższe Macro F1 niż słownik. Dla SVM po wyrównaniu wag nazw wynik zmienił się z 0,9128 na 0,9129.')
+point(306,'Ograniczenia','Poza wybraną grupą pozostało 226 rozbieżności. Zgodność z raportem funduszu również nie gwarantuje prawidłowej klasyfikacji ekonomicznej.')
+note('Zaleca się pilotaż, w którym SVM ustala kolejność sprawdzania wpisów, a analityk potwierdza kategorię w niezależnej kartotece.',430)
+finish('Wnioski dotyczą trzech klas i kodów z jednoznaczną kategorią. Nie mierzono czasu pracy ani kosztów pomyłek.')
 
-page('Źródła i materiały do odtworzenia wyników', 'Odnośniki prowadzą do dokumentacji, użytej kopii danych oraz kodu. Zakres raportu odpowiada szablonowi projektu i wykładowi 4 z przedmiotu Podstawy sztucznej inteligencji.')
+page('Rekomendacja','Co należy sprawdzić w kolejnym etapie?')
+point(183,'Zakres danych','W badaniu pominięto sprzeczne zgłoszenia i pozostałe kategorie aktywów. Takie przypadki wymagają odrębnej procedury weryfikacji.')
+point(282,'Kontrola jakości','Oprócz wpisów wybranych przez model warto sprawdzać losową próbę pozostałych pozycji. Pozwoli to oszacować liczbę przeoczonych pomyłek.')
+point(388,'Ocena pilotażu','Należy porównać czas pracy i liczbę błędnych akceptacji przy tej samej liczbie kontroli. Trudniejsze przypadki mogą wymagać dłuższej analizy.')
+finish('Zmiana składu próby i kryteriów kwalifikacji ogranicza możliwość wnioskowania o trendzie na podstawie dwóch lat.')
+
+# 21. Odnośniki
+page('Źródła','Dane, definicje miar i materiały do projektu')
 sk = 'https://scikit-learn.org/stable/modules/'
 links = [
     ('U.S. SEC', 'Dane N-PORT', 'https://www.sec.gov/data-research/sec-markets-data/form-n-port-data-sets',
@@ -248,12 +337,12 @@ links = [
      'TF-IDF', sk+'generated/sklearn.feature_extraction.text.TfidfVectorizer.html'),
     ('Modele','Regresja logistyczna',sk+'generated/sklearn.linear_model.LogisticRegression.html',
      'Liniowy SVM',sk+'generated/sklearn.svm.LinearSVC.html'),
-    ('Projekt','Kod i notebooki',repo,'Plan oceny zewnętrznej',repo+'/blob/9e9d059e908ddeb164afed45220bbe38dfa6ac41/PROTOKOL.md')]
+    ('Projekt','Kod i notatniki',repo,'Plan oceny zewnętrznej',repo+'/blob/9e9d059e908ddeb164afed45220bbe38dfa6ac41/PROTOKOL.md')]
 for i,(label,a,url,b,url2) in enumerate(links):
-    y = 389 - i*43
-    text(L,y,label,17,'B')
-    link(360,y,a,url)
-    link(704,y,b,url2)
-note('Sumy SHA-256 obu plików zgadzają się z metadanymi kopii. Po błędzie 403 przy pobieraniu danych z SEC użyliśmy kopii bez porównania z oryginałami.')
-finish('Obliczenia w Pythonie 3.13 i scikit-learn 1.9.1. Załącznik z kodem zawiera obie próby i wyniki.')
+    y = 181+i*38
+    text(L,y,label,16,'B')
+    link(228,y,a,url)
+    link(456,y,b,url2)
+para(L,418,'Po błędzie HTTP 403 przy pobieraniu danych z SEC wykorzystano publiczną kopię. Sprawdzono sumy SHA-256 obu plików względem metadanych kopii. Nie porównano jej rekord po rekordzie z oryginalnymi archiwami.',size=15.5,color=grey,lines=3)
+finish('Szablon UEP i materiały z zajęć z podstaw sztucznej inteligencji. Obliczenia w Pythonie 3.13, scikit-learn 1.9.1.')
 pdf.save()

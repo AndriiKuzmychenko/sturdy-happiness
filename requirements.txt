@@ -12,3 +12,4 @@ duckdb==2.0.1
 pytest==9.2.0
 reportlab==4.4.9
 mistune==3.4.0
+font-roboto==0.0.1

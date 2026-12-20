@@ -1,4 +1,4 @@
-"""Zapisz wersję czterech notebooków do czytania offline oraz paczkę na Moodle."""
+"""Przygotowanie wersji HTML i archiwum ZIP do złożenia na platformie Moodle."""
 from html import escape
 from pathlib import Path
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
@@ -12,34 +12,41 @@ ROOT = Path(__file__).resolve().parent
 FILES = NOTEBOOKS + [
     'README.md', 'PROTOKOL.md', 'requirements.txt', 'sample.csv.gz', 'external.csv.gz',
     'experiment.py', 'prepare.py', 'test_project.py', 'build_notebooks.py', 'build_pdf.py',
-    'package.py', 'prezentacja.pdf', 'results/audit.csv', 'results/metrics.csv',
+    'package.py', 'prezentacja.pdf', 'szablon/naglowek.jpg', 'szablon/okladka.jpg', 'results/audit.csv', 'results/metrics.csv',
     'results/matrix.csv', 'results/by_class.csv', 'results/review.csv',
 ]
 
 HEADER = """<!doctype html>
 <html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Klasyfikacja instrumentów finansowych</title>
+<title>Klasyfikacja instrumentów finansowych na podstawie nazw</title>
 <style>
-*{box-sizing:border-box} body{max-width:920px;margin:3rem auto;padding:0 5%;
-font:17px/1.6 system-ui,sans-serif;color:#142f48} h1,h2{line-height:1.24}
-h1{margin-top:2.5rem} h2{margin-top:2rem;font-size:1.36rem}
-a,summary{color:#00695d} summary{cursor:pointer;font-weight:600}
-pre{overflow:auto;background:#f2f5f7;padding:1em;font-size:14px;line-height:1.5}
-img{max-width:100%;height:auto} section{border-top:1px solid #c5d0da;margin-top:3rem}
+*{box-sizing:border-box} html{border-top:6px solid #185738}
+body{max-width:925px;margin:2.6rem auto;padding:0 5% 3rem;
+font:17px/1.63 system-ui,sans-serif;color:#202e27;overflow-wrap:anywhere}
+h1,h2{line-height:1.2;color:#123e2c;letter-spacing:-.02em}
+h1{margin-top:2rem;font-size:clamp(1.7rem,4vw,2.25rem)}
+h2{margin-top:2.2rem;font-size:1.35rem}
+a,summary{color:#125938;text-underline-offset:.19em}
+nav,li{margin-block:.5em}summary{cursor:pointer;font-weight:600}
+pre{overflow:auto;background:#f2f6f3;padding:1em;font-size:14px;line-height:1.5}
+img{display:block;max-width:100%;height:auto;margin:1.4rem auto}
+section{border-top:1px solid #bbcec1;margin-top:3rem;padding-top:.7rem}
+header>p:first-of-type{color:#445a4e}
 @media print{section{break-before:page}pre{white-space:pre-wrap} details{display:none}}
 </style>
-<body><header><h1>Klasyfikacja instrumentów finansowych</h1>
+<body><header><h1>Klasyfikacja instrumentów finansowych na podstawie nazw</h1>
 <p>Andrii Kuzmychenko, Podstawy sztucznej inteligencji, UEP</p>
-<p>Wykresy i wyniki są zapisane w tym pliku. Kliknij „Kod”, aby rozwinąć obliczenia.</p>
+<p>W ramach projektu sprawdzono, czy na podstawie nazwy instrumentu można rozpoznać jego kategorię oraz ustalić kolejność wpisów do kontroli. Na nowej próbie uzyskano 93,6% zgodności z raportami funduszy.</p>
+<p>Wyniki i wykresy można przeglądać bez połączenia z internetem. Aby sprawdzić sposób wykonania obliczeń, proszę rozwinąć odpowiednią sekcję „Kod”.</p>
 <nav><ol>"""
 
-# Opisy w kolejności wykresów w notebookach.
-CAPTIONS = ['Udział trzech klas w treningu', 'Macro F1 metod na walidacji',
-            'Udział wykrytych rozbieżności a udział kontroli', 'Precyzja i pełność kolejki SVM']
+# Opisy w kolejności wykresów w notatnikach.
+CAPTIONS = ['Udział trzech klas w zbiorze uczącym', 'Macro F1 metod na walidacji',
+            'Udział wykrytych rozbieżności a udział kontroli', 'Precyzja i pełność wykrywania rozbieżności']
 
 
 def offline():
-    labels = ['Dane i EDA', 'Podział prób', 'Walidacja', 'Testy i kolejka kontroli']
+    labels = ['Analiza eksploracyjna danych', 'Podział prób', 'Walidacja', 'Wyniki i kolejność kontroli']
     out = [HEADER] + [f'<li><a href="#n{i}">{s}</a></li>' for i, s in enumerate(labels, 1)]
     out.append('</ol></nav></header>')
     captions = iter(CAPTIONS)
@@ -52,7 +59,7 @@ def offline():
                 out.append(mistune.html(cell.source))
                 continue
             if cell.execution_count is None:
-                raise ValueError(f'Najpierw wykonaj {file}')
+                raise ValueError(f'Brak wyników w pliku {file}. Proszę najpierw uruchomić build_notebooks.py.')
             out.append('<details><summary>Kod</summary><pre>' + escape(cell.source) + '</pre></details>')
             for obj in cell.outputs:
                 if obj.output_type == 'error':
@@ -65,7 +72,7 @@ def offline():
                     out.append('<pre>' + escape(content) + '</pre>')
         out.append('</section>')
     if list(captions):
-        raise ValueError('Brakuje wykresów')
+        raise ValueError('Brak wymaganych wykresów')
     return '\n'.join(out + ['</body></html>']).encode('utf-8')
 
 
