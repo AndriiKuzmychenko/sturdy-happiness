@@ -73,7 +73,7 @@ def dictionary_predict(titles, table, fallback):
 
 
 def fit(train):
-    """Dopasuj słownik i oba modele tylko raz, wyłącznie do treningu."""
+    """Jednorazowe dopasowanie słownika i obu modeli na zbiorze uczącym."""
     vec = TfidfVectorizer(analyzer='char_wb', ngram_range=(3, 4),
                           min_df=3, max_features=18000)
     x = vec.fit_transform(train.title)
@@ -88,7 +88,7 @@ def fit(train):
 
 
 def predict(fitted, titles):
-    """Przewidywanie przyjmuje wyłącznie serię nazw."""
+    """Klasyfikacja wyłącznie na podstawie nazw."""
     vec, models, table, majority = fitted
     x = vec.transform(titles)
     answer = pd.DataFrame({
@@ -134,11 +134,11 @@ def review(y, pred, margin):
     """Trzy kolejki o równym rozmiarze. Dwie wartości oczekiwane i wynik SVM."""
     y, pred, margin = np.asarray(y), np.asarray(pred), np.asarray(margin)
     if not (len(y) == len(pred) == len(margin) and len(y) >= 5 and np.isfinite(margin).all()):
-        raise ValueError('Sprawdź dane kolejki')
+        raise ValueError('Nieprawidłowe dane wejściowe do ustalenia kolejności kontroli.')
     k = len(y) // 5
     error = pred != y
     ec = pred == 'EC'
-    # W każdej grupie losujemy bez zwracania. Wartość oczekiwana to liczba
+    # W każdej grupie obowiązuje losowanie bez zwracania. Wartość oczekiwana to liczba
     # kontrolowanych rekordów razy odsetek błędów w tej grupie.
     ec_first = 0.0
     for group, quota in [(ec, min(k, ec.sum())), (~ec, max(0, k - ec.sum()))]:

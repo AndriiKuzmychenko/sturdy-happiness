@@ -1,4 +1,4 @@
-"""Wykonaj zapisane notebooki w niezależnych jądrach Pythona i odśwież ich wyniki."""
+"""Wykonanie notatników w oddzielnych jądrach Pythona i zapis wyników."""
 import asyncio
 import os
 import sys
@@ -21,11 +21,11 @@ def main():
             path = Path(tmp, name)
             path.mkdir()
             os.environ[name] = str(path)
-        # Każdy notebook ma własne importy i nie zależy od pamięci poprzedniego.
+        # Każdy notatnik ma własne importy i nie zależy od pamięci poprzedniego.
         for filename in NOTEBOOKS:
             path = ROOT / filename
             book = nbformat.read(path, as_version=4)
-            print('Uruchamiam', filename, flush=True)
+            print('Uruchamianie', filename, flush=True)
             NotebookClient(book, kernel_name='python3', timeout=300,
                            record_timing=False, resources={'metadata': {'path': str(ROOT)}}).execute()
             nbformat.validate(book)

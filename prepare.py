@@ -27,12 +27,12 @@ def source_file(year):
     with path.open("rb") as f:
         digest = hashlib.file_digest(f, "sha256").hexdigest()
     if digest != HASHES[year]:
-        raise ValueError(f"Niezgodny SHA-256. Sprawdź plik {path.name}.")
+        raise ValueError(f"Niezgodna suma SHA-256. Proszę sprawdzić plik {path.name}.")
     return path
 
 
 def prepare_period(db, year):
-    """Wejście to widok raw z jednego wydania. Nie łączymy etykiet między latami."""
+    """Widok raw zawiera jedno wydanie. Etykiety są ustalane osobno dla każdego roku."""
     db.execute("""
         CREATE OR REPLACE TEMP TABLE normalized AS
         SELECT issuer_cusip AS id, asset_cat AS y,
@@ -56,7 +56,7 @@ def prepare_period(db, year):
         GROUP BY id, title, category
         QUALIFY row_number() OVER (PARTITION BY id ORDER BY count(*) DESC, title) = 1;
     """)
-    # Dla kontroli zewnętrznej zapamiętujemy nawet warianty nazw z odrzuconych rekordów.
+    # Przy wykluczaniu znanych nazw liczą się również opisy z odrzuconych rekordów.
     if year == 2024:
         db.execute("""
             CREATE TEMP TABLE old_groups AS
@@ -99,7 +99,7 @@ def main():
             print(counts)
             audit.append(counts)
             path = ROOT / filename
-            # Zachowaj istniejący plik, jeżeli jego treść jest identyczna.
+            # Istniejąca próbka podlega porównaniu bez nadpisywania pliku.
             if path.exists():
                 pd.testing.assert_frame_equal(data, pd.read_csv(path, keep_default_na=False, dtype=str))
             else:

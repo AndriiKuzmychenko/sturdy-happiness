@@ -1,19 +1,25 @@
-# Plan sprawdzenia na nowym roczniku
+# Plan oceny na danych z IV kwartału 2025 r.
 
-Wersja przed odczytem wyników za IV kwartał 2025 r. Pierwsze wyniki z IV kwartału 2024 r. były już znane w [wersji pilotażowej](https://github.com/AndriiKuzmychenko/sturdy-happiness/tree/317912990e2d8c0c87ccac854441a13b2a8de60c). Traktujemy je jako punkt wyjścia. Nie dostrajamy modeli do żadnego z testów.
+Niniejszy tekst stanowi redakcję językową [planu zapisanego przed testem](https://github.com/AndriiKuzmychenko/sturdy-happiness/blob/9e9d059e908ddeb164afed45220bbe38dfa6ac41/PROTOKOL.md). Zachowano pierwotne kryteria. Wyniki z IV kwartału 2024 r. były już znane z [pilotażu](https://github.com/AndriiKuzmychenko/sturdy-happiness/tree/317912990e2d8c0c87ccac854441a13b2a8de60c).
 
-## Hipoteza i jednostka obserwacji
+## Pytanie badawcze
 
-Czy nazwa instrumentu pozwala przewidzieć jedną z trzech kategorii z raportu N-PORT lepiej niż prosty słownik? Jeden rekord reprezentuje jeden kod CUSIP. Klasy to EC, DBT i ABS-MBS. Dane opisują zgłoszenia za dany kwartał publikacji. Pytanie dotyczy uzupełniania brakującej kategorii w przygotowanej kartotece na koniec okresu, a nie pierwszego dnia emisji.
+Czy na podstawie nazwy instrumentu można rozpoznać jego kategorię trafniej niż przy użyciu prostego słownika? Badanie dotyczy uzupełniania kartoteki na koniec okresu. Nie oceniano klasyfikacji w dniu pierwszej emisji.
 
-- Zachowujemy filtr formatu, wybór najczęstszej nazwy oraz warunek jednej raportowanej kategorii z pilotażu. Wykluczenie konfliktów ogranicza zakres wnioskowania.
-- Uczymy wyłącznie na oryginalnym treningu 2024. Wybór według Macro F1 na oryginalnej walidacji pozostaje bez zmian. Liniowy SVM jest wybranym modelem. Parametry TF-IDF i obu klasyfikatorów pozostają takie jak w pilotażu.
-- Ocena zewnętrzna obejmuje wszystkie kwalifikujące się kody w wydaniu 2025 Q4, których ani prefiksu (6 znaków), ani wybranej znormalizowanej nazwy nie było w tabeli z 2024 Q4. Stosujemy całą tabelę odniesienia, łącznie z pozostałymi klasami. To celowo wymagająca próba. Nie zakładamy, że grupy kapitałowe są rozłączne.
-- Cechą jest tylko nazwa. Klucze, daty, kategoria i pola specyficzne dla typu aktywa nie wchodzą do modelu.
+## Warunki włączenia do próby
 
-## Porównania
+- Jedną obserwacją jest jeden kod CUSIP. Uwzględniono klasy EC, DBT i ABS-MBS. Kwartał określa wydanie danych.
+- Zachowano filtr formatu kodu i regułę wyboru najczęstszej nazwy z pilotażu. Wykluczono kody o sprzecznych kategoriach. Ogranicza to zakres wnioskowania.
+- Do uczenia przeznaczono wyłącznie pierwotny zbiór uczący z 2024 r. Na podstawie Macro F1 na walidacji wybrano liniowy SVM. Ustawienia TF-IDF i obu modeli pozostały takie jak w pilotażu.
+- Do testu zewnętrznego zakwalifikowano wszystkie kody z wydania 2025 Q4 spełniające powyższe kryteria, dla których w całej tabeli z wydania 2024 Q4 nie wystąpił ani sześcioznakowy prefiks, ani wybrana nazwa po ujednoliceniu pisowni. W porównaniu uwzględniono również rekordy z innych klas. Różne prefiksy mogą należeć do tej samej grupy kapitałowej.
+- Jedyną cechą wejściową jest nazwa. Pominięto identyfikatory, daty, kategorię oraz pola charakterystyczne dla poszczególnych typów aktywów.
 
-1. Klasa większościowa treningu i pierwotne ręczne reguły. Dodatkowo słownik na podstawie treningu. Dla każdego słowa liczymy instrumenty zawierające je co najmniej raz. Wymagamy przynajmniej 15 instrumentów i 90% zgodności co do klasy. Przy kilku słowach wybieramy największy odsetek zgodności, potem największą liczbę obserwacji i porządek alfabetyczny. Bez wskazówki stosujemy klasę większościową. To progi robocze, bez optymalizacji.
-2. Regresja logistyczna i liniowy SVM. Główna miara to nieważona średnia F1 po trzech klasach. Podajemy również trafność, macierz pomyłek i miary według klas. Dodatkowo sprawdzamy wrażliwość na częste powtarzanie tej samej nazwy, nadając każdej nazwie w sumie wagę 1.
-3. Scenariusz ograniczonej kontroli. Na każdą setkę pozycji można sprawdzić 20 (założenie dydaktyczne, zaokrąglenie w dół dla całego zbioru). Kierujemy najpierw przypadki z najmniejszą różnicą między dwoma najlepszymi wynikami SVM. Remisy rozstrzygamy po losowym przetasowaniu z ziarnem 42. Liczbę znalezionych rozbieżności porównujemy z wartością oczekiwaną dla kontroli losowej i kontroli najpierw wskazań EC (losowanie w grupach). Nie utożsamiamy wyniku SVM z prawdopodobieństwem.
-4. Odnotowujemy spadki jakości i liczebności. Nowy test nie służy do zmiany parametrów, reguł ani wyboru innego modelu. Różnice względem 2024 r. mogą wynikać zarówno z upływu czasu, jak i z innych kryteriów kwalifikacji.
+## Metody porównania
+
+**Punkty odniesienia.** Uwzględniono najliczniejszą klasę zbioru uczącego, reguły ręczne z pilotażu i słownik zbudowany na zbiorze uczącym. Dane słowo liczono najwyżej raz dla danego instrumentu. Do słownika włączono słowa występujące w nazwach co najmniej 15 instrumentów, z których przynajmniej 90% należało do tej samej klasy. W przypadku kilku pasujących haseł o wyborze decydowały kolejno odsetek zgodnych przypisań, liczba obserwacji i kolejność alfabetyczna. W przypadku braku hasła przypisywano klasę większościową. Progów nie optymalizowano.
+
+**Modele i miary.** Porównano regresję logistyczną i liniowy SVM. Za główną miarę przyjęto nieważoną średnią F1 dla trzech klas. Dodatkowo uwzględniono trafność, macierz pomyłek i miary dla każdej klasy. Aby sprawdzić wpływ powtarzających się opisów, zaplanowano ponowne obliczenie Macro F1 po nadaniu każdej unikalnej nazwie łącznej wagi 1.
+
+**Kolejność kontroli.** Założono możliwość weryfikacji 20% wpisów, z zaokrągleniem liczby kontroli w dół dla całego zbioru. Pierwszeństwo przyznano wpisom z najmniejszą różnicą między dwoma najwyższymi wynikami SVM. Remisy rozstrzygnięto przez losowe przetasowanie z ziarnem 42. Różnica wyników nie stanowi prawdopodobieństwa. Liczbę wykrytych rozbieżności zestawiono z wartościami oczekiwanymi dla dwóch wariantów losowania. W pierwszym losowano z pełnej próby, a w drugim pierwszeństwo miały wskazania EC.
+
+**Interpretacja.** Przyjęto zasadę raportowania liczebności i zmian jakości, w tym ewentualnych spadków. Wykluczono ponowny wybór modelu, zmianę parametrów i korektę reguł na podstawie testu. Na różnice między latami mogą wpływać zarówno upływ czasu, jak i odmienne warunki włączenia do próby.

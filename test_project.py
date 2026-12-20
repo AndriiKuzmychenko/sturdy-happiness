@@ -1,4 +1,4 @@
-"""Testy kontroli danych, reguł i obliczeń. Uruchom python -m pytest -q."""
+"""Testy kontroli danych, reguł i obliczeń. Polecenie uruchomienia testów to python -m pytest -q."""
 import duckdb
 import numpy as np
 import pandas as pd

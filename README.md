@@ -1,55 +1,80 @@
 # Klasyfikacja instrumentów finansowych na podstawie nazw
 
-**Czy analityk, który może sprawdzić tylko co piąty wpis, znajdzie większość rozbieżności?** W teście z IV kwartału 2025 r. uszeregowanie wpisów według niepewności liniowego SVM pozwoliło objąć kontrolą **568 z 794 rozbieżności (71,5%)**. Losowa kontrola tej samej liczby wpisów objęłaby średnio około 159.
+Uniwersytet Ekonomiczny w Poznaniu, Podstawy sztucznej inteligencji
 
-[Prezentacja PDF](prezentacja.pdf) · [Pobierz pakiet z kodem i danymi](https://github.com/AndriiKuzmychenko/sturdy-happiness/raw/refs/heads/main/projekt.zip) · [Protokół oceny](PROTOKOL.md)
+**Autor projektu** — Andrii Kuzmychenko
 
-## Co przewiduje model?
+[Prezentacja PDF](prezentacja.pdf) · [Kod, dane i analiza w pliku ZIP](https://github.com/AndriiKuzmychenko/sturdy-happiness/raw/refs/heads/main/projekt.zip) · [Plan oceny](PROTOKOL.md)
 
-Po zakończeniu kwartału analityk uzupełnia kartotekę instrumentów. Do dyspozycji ma opis emisji (ISSUER_TITLE). Model wskazuje jedną z trzech kategorii zgłoszonych przez fundusze w polu ASSET_CAT formularza N-PORT.
+## Materiały do oceny
+
+Aby zapoznać się z pełną analizą, proszę pobrać i rozpakować plik **projekt.zip**, a następnie otworzyć **analiza.html** w przeglądarce. Plik zawiera opisy, kod, tabele i wykresy. Można go przeglądać bez instalowania Pythona i bez dostępu do internetu.
+
+## Cel projektu
+
+W kartotece funduszu może brakować informacji o rodzaju instrumentu. W projekcie sprawdzono, czy na podstawie samej nazwy można odtworzyć kategorię podaną w raporcie funduszu. Zbadano również, w jakiej kolejności warto weryfikować wpisy, jeżeli czas pozwala na sprawdzenie co piątego z nich.
+
+**Na 12 324 nowych instrumentach uzyskano 93,6% zgodności z raportami.** Przy limicie 2 464 kontroli w pierwszej kolejności wybrano przypadki, w których modelowi najtrudniej było rozróżnić dwie klasy. W ten sposób do kontroli trafiło 568 z 794 rozbieżności (71,5%).
+
+## Dane i zakres analizy
+
+Jeden rekord odpowiada jednemu kodowi CUSIP. Do klasyfikacji wykorzystano wyłącznie opis emisji lub inwestycji z pola `ISSUER_TITLE`. Wyniki porównano z kategorią podaną w polu `ASSET_CAT` formularza N-PORT.
 
 | Oznaczenie | Kategoria w badaniu |
 |---|---|
 | EC | Akcje zwykłe |
-| DBT | Instrumenty dłużne w kategorii DBT |
-| ABS-MBS | Papiery zabezpieczone kredytami hipotecznymi, wydzielone w klasyfikacji N-PORT |
+| DBT | Instrumenty dłużne zaklasyfikowane w raporcie jako DBT |
+| ABS-MBS | Papiery zabezpieczone kredytami hipotecznymi, stanowiące odrębną kategorię w N-PORT |
 
-Jeden rekord odpowiada jednemu kodowi CUSIP. Weryfikujemy zgodność z raportem. Rozbieżność może wynikać z błędu modelu, niejednoznacznego opisu lub sposobu raportowania. Ostateczne rozstrzygnięcie wymaga niezależnego źródła.
+Przyjęto, że klasyfikacja odbywa się po zebraniu raportów za dany okres. Dla każdej emisji wybrano najczęściej występującą nazwę po ujednoliceniu pisowni. W przypadku remisu decydowała kolejność alfabetyczna. Wykluczono kody o sprzecznych kategoriach oraz obserwacje bez użytecznego opisu.
+
+### Podział danych
+
+- **IV kwartał 2024 r.** Na podstawie skrótu pierwszych sześciu znaków [CUSIP](https://www.cusip.com/identifiers.html?section=CUSIP) wybrano około jednej czwartej grup emisji. Z walidacji i testu usunięto 6 572 wpisy o nazwach występujących już w innych częściach danych. Do uczenia pozostało 48 351 kodów, do walidacji 11 086, a do testu wewnętrznego 9 565.
+- **IV kwartał 2025 r.** Do testu zewnętrznego włączono 12 324 kody. Ani ich prefiksy, ani wybrane nazwy po ujednoliceniu pisowni nie występowały w całej tabeli z IV kwartału 2024 r. Rozdzielenie prefiksów nie gwarantuje rozdzielenia wszystkich spółek z tej samej grupy kapitałowej.
+
+Wyniki pilotażu z 2024 r. były już znane, dlatego przed oceną danych z 2025 r. zapisano [plan testu zewnętrznego](https://github.com/AndriiKuzmychenko/sturdy-happiness/blob/9e9d059e908ddeb164afed45220bbe38dfa6ac41/PROTOKOL.md). Zachowano pierwotny wybór modelu i jego ustawienia.
 
 ## Porównanie metod
 
-Wynikiem jest Macro F1, czyli średnia F1 z trzech klas. Większa wartość jest lepsza.
+Do wyboru metody wykorzystano **Macro F1**. Jest to średnia wartości F1 dla trzech klas. Każda klasa ma w niej jednakową wagę, choć akcje stanowią jedynie 6,5% zbioru uczącego.
 
-| Metoda | Walidacja 2024 | Test 2024 | Test zewnętrzny 2025 |
+| Metoda | Walidacja 2024 | Test wewnętrzny 2024 | Test zewnętrzny 2025 |
 |---|---:|---:|---:|
 | Zawsze DBT | 0,2542 | 0,2558 | 0,2550 |
-| Proste reguły | 0,3911 | 0,3927 | 0,4323 |
-| Słownik słów z treningu | 0,8105 | 0,8171 | 0,7231 |
+| Reguły ręczne | 0,3911 | 0,3927 | 0,4323 |
+| Słownik ze zbioru uczącego | 0,8105 | 0,8171 | 0,7231 |
 | Regresja logistyczna | 0,8690 | 0,8959 | 0,9042 |
 | **Liniowy SVM** | **0,8834** | **0,8958** | **0,9128** |
 
-Wybór SVM wynika z walidacji. Wyniki pilotażu 2024 były już znane, więc [zasady sprawdzianu na nowym roczniku](https://github.com/AndriiKuzmychenko/sturdy-happiness/blob/9e9d059e908ddeb164afed45220bbe38dfa6ac41/PROTOKOL.md) zapisano przed analizą 2025. W teście zewnętrznym model poprawnie przypisał 11 530 z 12 324 kodów (93,6%). Najłatwiej o pomyłkę przy wskazaniu akcji. Tylko 1 183 z 1 416 wskazań EC pokrywało się z raportem.
+Na walidacji najwyższy wynik uzyskano dla liniowego SVM. W teście wewnętrznym wyniki obu modeli były niemal identyczne. W teście zewnętrznym SVM poprawnie rozpoznał 11 530 instrumentów. Najniższą precyzję odnotowano dla akcji. Spośród 1 416 wskazań tej klasy 1 183 zgadzały się z raportem.
 
-**Jak powstała kolejka?** Dla każdego wpisu liczymy różnicę między dwoma najwyższymi wynikami SVM. Najpierw sprawdzamy najmniejsze różnice. To ranking, a nie oszacowanie prawdopodobieństwa. Limit 20% to jawne założenie dydaktyczne. Każdy wariant obejmuje 2 464 wpisy z tych samych predykcji SVM.
+Wynik sprawdzono również po nadaniu każdej unikalnej nazwie łącznej wagi 1. W tym wariancie Macro F1 dla SVM wyniosło 0,9129. Powtórzenia nazw miały więc niewielki wpływ na wynik zewnętrzny.
 
-| Kolejność kontroli | Rozbieżności objęte kontrolą | Poza kolejką |
+## Które wpisy warto sprawdzić w pierwszej kolejności?
+
+Dla każdego wpisu obliczono różnicę między dwoma najwyższymi wynikami SVM. Mała różnica oznacza, że model przypisał dwóm klasom zbliżone wyniki. Takie przypadki uzyskały pierwszeństwo. Różnica służy wyłącznie do ustalenia kolejności kontroli.
+
+Przyjęto limit 20% wpisów i zaokrąglono liczbę kontroli w dół do 2 464. W każdym wariancie oceniano te same wskazania SVM. Dla dwóch metod z losowaniem podano wartości oczekiwane.
+
+| Kolejność kontroli | Rozbieżności objęte kontrolą | Pozostałe rozbieżności |
 |---|---:|---:|
-| Losowanie, wartość oczekiwana | 158,75 | 635,25 |
-| Najpierw wszystkie wskazania EC, potem losowanie | 286,90 | 507,10 |
-| Najmniejsza różnica SVM | **568** | **226** |
+| Losowanie z całej próby | 158,75 | 635,25 |
+| Najpierw wskazania EC, potem losowanie | 286,90 | 507,10 |
+| Od najmniejszej różnicy wyników SVM | **568** | **226** |
 
-Rekomendacja dotyczy pilotażu z analitykiem. Przed wykorzystaniem w praktyce należy sprawdzać także losową część pozostałych pozycji. Nie zmierzono oszczędności czasu ani kosztów.
+**Rekomendacja.** Warto przeprowadzić pilotaż, w którym SVM podpowiada kolejność kontroli, a analityk weryfikuje kategorie w niezależnym źródle. Poza kolejką pozostało 226 rozbieżności, dlatego część pozostałych pozycji również powinna podlegać kontroli losowej. Nie zmierzono oszczędności czasu ani kosztów.
 
-## Jak odtworzyć analizę
+## Przebieg analizy
 
-Po rozpakowaniu **projekt.zip** otwórz **analiza.html** w przeglądarce. Zawiera treść, kod, tabele i wykresy z czterech notebooków. Nie wymaga połączenia z internetem. Na GitHubie można również przeczytać notebooki osobno.
+1. [Analiza eksploracyjna danych](01_eda.ipynb) obejmuje jakość danych, liczebność klas i powtarzalność nazw.
+2. [Podział danych](02_split.ipynb) wyjaśnia ryzyko zapamiętania nazw i sposób sprawdzenia rozłączności prób.
+3. [Walidacja](03_validation.ipynb) przedstawia sposób budowy słownika, cechy tekstowe i porównanie metod.
+4. [Ocena końcowa](04_test.ipynb) zawiera macierz pomyłek, analizę rozbieżności i ocenę kolejności kontroli.
 
-1. [Dane i EDA](01_eda.ipynb) wyjaśniają dobór klas, braki i powtórzenia nazw.
-2. [Podział prób](02_split.ipynb) pokazuje zagrożenia losowego podziału wierszy i sprawdza rozłączność.
-3. [Walidacja](03_validation.ipynb) porównuje słownik, reguły i modele na tych samych nazwach.
-4. [Testy i kontrola wpisów](04_test.ipynb) pokazują błędy, krzywą precyzji i pełności oraz kolejkę analityka.
+## Instrukcja odtworzenia obliczeń
 
-Do wykonania obliczeń potrzebny jest Python 3.13. Polecenia PowerShell uruchom w katalogu z rozpakowanym projektem. Instalacja bibliotek wymaga internetu. Dane do modeli są w paczce.
+Do samodzielnego uruchomienia analizy potrzebny jest Python 3.13. W systemie Windows proszę otworzyć PowerShell w katalogu rozpakowanego projektu i wykonać poniższe polecenia. Instalacja bibliotek wymaga połączenia z internetem. Obie próby danych dołączono do archiwum.
 
 ~~~powershell
 python -m venv .venv
@@ -58,23 +83,25 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pytest -q
 ~~~
 
-Na macOS i Linuksie zamień ścieżkę interpretera na .venv/bin/python. Skrypt [experiment.py](experiment.py) zapisuje [tabele wynikowe](results). Aby odświeżyć notebooki, uruchom tym samym interpreterem build_notebooks.py. Każdy notebook działa w oddzielnym jądrze. Ostatni zapisuje też wyniki eksperymentu. Opcjonalnie build_pdf.py odtwarza slajdy dla dostarczonych prób, a package.py generuje analizę HTML i ZIP. Po zmianie danych trzeba zaktualizować komentarze i prezentację.
+W systemach macOS i Linux ścieżka do interpretera to `.venv/bin/python`. Skrypt [experiment.py](experiment.py) zapisuje [tabele wynikowe](results). Dodatkowe skrypty można uruchomić tym samym interpreterem.
 
-## Skąd pochodzą dane?
+| Plik | Przeznaczenie |
+|---|---|
+| `build_notebooks.py` | Wykonanie czterech notatników w osobnych jądrach Pythona i zapis wyników |
+| `build_pdf.py` | Odtworzenie prezentacji dla dołączonych danych w układzie szablonu UEP |
+| `package.py` | Przygotowanie dokumentu HTML oraz archiwum ZIP |
+| `prepare.py` | Opcjonalne pobranie pełnych tabel i sprawdzenie zgodności próbek |
 
-[SEC, Form N-PORT Data Sets](https://www.sec.gov/data-research/sec-markets-data/form-n-port-data-sets), tabela FUND_REPORTED_HOLDING z wydań 2024 Q4 oraz 2025 Q4. [Słownik pól](https://www.sec.gov/files/nport_readme.pdf) opisuje tabelę w punkcie 5.10. Kwartał określa wydanie danych, a nie wspólny dzień wyceny wszystkich instrumentów.
+## Źródła i ograniczenia
 
-Po błędzie HTTP 403 przy próbie pobrania archiwum SEC wykorzystano [kopię w formacie Parquet](https://huggingface.co/datasets/trader298/sec-nport/tree/a9ace4083d364415e6e558c3514d9e6aa3519519/FUND_REPORTED_HOLDING). [Opis konwersji](https://github.com/ak2k/sec-nport) i sumy SHA-256 pozwalają zidentyfikować użyte pliki. Skróty pasują do metadanych kopii. Nie porównano jej rekord po rekordzie z archiwami SEC.
+Dane pochodzą z [SEC Form N-PORT Data Sets](https://www.sec.gov/data-research/sec-markets-data/form-n-port-data-sets). Opis tabeli `FUND_REPORTED_HOLDING` podano w punkcie 5.10 [dokumentacji SEC](https://www.sec.gov/files/nport_readme.pdf). Kwartał określa wydanie danych. Daty wyceny poszczególnych pozycji mogą się różnić.
 
-Opcjonalne uruchomienie [prepare.py](prepare.py) pobiera obie tabele (łącznie ok. 427 MB), sprawdza skróty i odtwarza próbki. Gdy pliki próbek już istnieją, skrypt sprawdza zgodność ich treści. Kolejne etapy filtracji zawiera [audyt](results/audit.csv).
+Po błędzie HTTP 403 przy próbie pobrania archiwum SEC wykorzystano [publiczną kopię Parquet](https://huggingface.co/datasets/trader298/sec-nport/tree/a9ace4083d364415e6e558c3514d9e6aa3519519/FUND_REPORTED_HOLDING). [Opis konwersji](https://github.com/ak2k/sec-nport) oraz sumy SHA-256 pozwalają zidentyfikować użyte pliki. Potwierdzono zgodność z metadanymi kopii. Nie porównano jej rekord po rekordzie z archiwami SEC.
 
-- Zostają kody o przyjętym formacie i jednej raportowanej kategorii. Dla każdego kodu wybieramy najczęstszy oczyszczony opis, przy remisie pierwszy alfabetycznie. Do modelu trafia tylko tekst.
-- [Prefiks CUSIP](https://www.cusip.com/identifiers.html?section=CUSIP) grupuje emisje. Skrót prefiksu służy wyłącznie do podziału. W 2024 r. wylosowano deterministycznie około jednej czwartej grup. Trening obejmuje 48 351 kodów, walidacja 11 086, test 9 565. Usunięto 6 572 wpisy z nazwami powtarzającymi się między częściami.
-- Z edycji 2025 r. kwalifikujemy wyłącznie kody o prefiksach i nazwach niewystępujących w całej tabeli 2024 Q4. Prefiks nie gwarantuje rozłączności grup kapitałowych. Zmienione kryteria i skład próby ograniczają porównania w czasie.
-- Kody z konfliktami kategorii, brakujące opisy i inne klasy pozostają poza zakresem. Gdy każda nazwa ma łącznie wagę 1, SVM osiąga Macro F1 0,9129 na nowej próbie.
+Skrypt [prepare.py](prepare.py) pobiera łącznie około 427 MB, sprawdza sumy kontrolne i odtwarza obie próby. Jeżeli pliki próbek już istnieją, porównuje ich treść z odtworzonymi danymi. Liczebności na poszczególnych etapach zapisano w [tabeli audytu](results/audit.csv).
 
-## Dalszy rozwój po zaliczeniu
+Wyniki dotyczą wyłącznie kodów z jednoznaczną kategorią w obrębie trzech badanych klas. Na podstawie dwóch różnych prób nie można stwierdzić, czy jakość klasyfikacji rośnie w czasie. W dalszych pracach warto uwzględnić powiązanie z kartoteką instrumentów, obsługę innych kategorii oraz pomiar czasu weryfikacji.
 
-W drugim etapie można połączyć dopasowanie po identyfikatorze z kolejką niejednoznacznych przypadków i weryfikacją przez analityka. Warto osobno obsłużyć nieznane klasy oraz zmierzyć czas pracy i błędne akceptacje na nowej próbie.
+## Zakres pracy
 
-Projekt indywidualny, Podstawy sztucznej inteligencji, UEP. Andrii Kuzmychenko wybrał temat i cel projektu. Codex przygotował kod, wykonał obliczenia oraz opracował analizę i prezentację.
+Projekt przygotowano indywidualnie. Temat i cel badania wybrano samodzielnie. Do przygotowania kodu, wykonania obliczeń oraz opracowania analizy i prezentacji wykorzystano narzędzie Codex. Układ i grafiki prezentacji pochodzą z szablonu UEP udostępnionego na zajęciach.
