@@ -1,78 +1,136 @@
 # Klasyfikacja instrumentów finansowych na podstawie nazw
 
-Uniwersytet Ekonomiczny w Poznaniu, Podstawy sztucznej inteligencji
+Andrii Kuzmychenko · Uniwersytet Ekonomiczny w Poznaniu · Podstawy sztucznej inteligencji
 
-**Autor projektu** — Andrii Kuzmychenko
+[Raport PDF](prezentacja.pdf) · [Kod i dane w ZIP](https://github.com/AndriiKuzmychenko/sturdy-happiness/raw/refs/heads/main/projekt.zip) · [Pola w plikach](#pola-w-plikach) · [Słownik skrótów](#słownik-skrótów) · [Wyniki](#wyniki) · [Uruchomienie](#uruchomienie)
 
-[Prezentacja PDF](prezentacja.pdf) · [Kod, dane i analiza w pliku ZIP](https://github.com/AndriiKuzmychenko/sturdy-happiness/raw/refs/heads/main/projekt.zip) · [Plan oceny](PROTOKOL.md)
+## Co można odczytać z samej nazwy?
 
-## Materiały do oceny
+Fundusz prowadzi listę swoich inwestycji. Przy jednej z nich widnieje nazwa `FIGMA INC`, ale brakuje informacji o rodzaju inwestycji. Czy fundusz kupił akcję, czyli udział w spółce, czy na przykład obligację, czyli pożyczył pieniądze emitentowi?
 
-Aby zapoznać się z pełną analizą, proszę pobrać i rozpakować plik **projekt.zip**, a następnie otworzyć **analiza.html** w przeglądarce. Plik zawiera opisy, kod, tabele i wykresy. Można go przeglądać bez instalowania Pythona i bez dostępu do internetu.
+W badaniu zasymulowano taki brak. W raportach funduszy kategorie były znane. Na czas przewidywania ukryto je, a potem porównano odpowiedzi modelu z zapisami w raportach.
 
-## Cel projektu
+| Nazwa widoczna dla modelu | Odpowiedź modelu | Zapis w raporcie funduszu |
+|---|---|---|
+| `FIGMA INC` | Akcja zwykła | Akcja zwykła |
+| `ALEANNA INC` | Instrument dłużny | Akcja zwykła |
 
-W kartotece funduszu może brakować informacji o rodzaju instrumentu. W projekcie sprawdzono, czy na podstawie samej nazwy można odtworzyć kategorię podaną w raporcie funduszu. Zbadano również, w jakiej kolejności warto weryfikować wpisy, jeżeli czas pozwala na sprawdzenie co piątego z nich.
+Oba przykłady pochodzą z testu z 2025 r. W drugim przypadku odpowiedzi się różnią. Taki wpis warto sprawdzić w dodatkowym źródle. Sama rozbieżność nie przesądza, kto się pomylił.
 
-**Na 12 324 nowych instrumentach uzyskano 93,6% zgodności z raportami.** Przy limicie 2 464 kontroli w pierwszej kolejności wybrano przypadki, w których modelowi najtrudniej było rozróżnić dwie klasy. W ten sposób do kontroli trafiło 568 z 794 rozbieżności (71,5%).
+**Wynik w skrócie.** W 11 530 z 12 324 przypadków model wskazał tę samą kategorię co fundusz (93,6%). Gdyby można było sprawdzić tylko co piąty wpis, od których warto zacząć? [Porównanie trzech sposobów wyboru](#kolejność-kontroli) pokazuje, ile rozbieżności dałoby się w ten sposób znaleźć.
 
-## Dane i zakres analizy
+## Pola w plikach
 
-Jeden rekord odpowiada jednemu kodowi CUSIP. Do klasyfikacji wykorzystano wyłącznie opis emisji lub inwestycji z pola `ISSUER_TITLE`. Wyniki porównano z kategorią podaną w polu `ASSET_CAT` formularza N-PORT.
+Fundusze przekazują informacje o swoich inwestycjach w formularzu **N-PORT**. Publiczne dane udostępnia amerykańska komisja nadzorująca rynek papierów wartościowych (**SEC**). W [tabeli pozycji portfeli](https://www.sec.gov/files/nport_readme.pdf#page=18) jeden wiersz opisuje pozycję z jednego raportu. Ten sam instrument może wystąpić w wielu raportach.
 
-| Oznaczenie | Kategoria w badaniu |
+Z 22 kolumn tabeli `FUND_REPORTED_HOLDING` wykorzystano trzy. Poniżej pokazano, jak z rzeczywistego wpisu przygotowano dane do badania.
+
+| Pole w raporcie | Wartość w raporcie | Kolumna w pliku projektu | Do czego służy? |
+|---|---|---|---|
+| `ISSUER_CUSIP` | `316841105` | `grp` → `29a66f2a…` | Kod pozwala połączyć wpisy o tym samym instrumencie. Z jego pierwszych sześciu znaków powstaje klucz grupy do podziału danych. |
+| `ISSUER_TITLE` | `Figma Inc` | `title` → `FIGMA INC` | Opis inwestycji po ujednoliceniu pisowni. **Tylko tę kolumnę otrzymuje model przy przewidywaniu.** |
+| `ASSET_CAT` | `EC` | `category` → `EC` | Kategoria podana przez fundusz. Podczas nauki jest przykładem prawidłowej odpowiedzi, a podczas testu służy do oceny. |
+
+W wydaniu z IV kwartału 2025 r. kod `316841105` pojawił się **169 razy w 11 wariantach pisowni**. Po zamianie liter na wielkie i usunięciu różnic w interpunkcji najczęstszą nazwą była `FIGMA INC` (84 wystąpienia). Do testu trafił jeden wiersz dla tego instrumentu.
+
+Oba pliki danych, [sample.csv.gz](sample.csv.gz) i [external.csv.gz](external.csv.gz), to skompresowane tabele tekstowe. Tak wygląda pełny wiersz po rozpakowaniu drugiego pliku, razem z nagłówkiem.
+
+~~~csv
+grp,title,category
+29a66f2a8573e5b8cefc2f63ce2da7c4,FIGMA INC,EC
+~~~
+
+`grp` może się powtarzać, gdy kilka instrumentów ma wspólne pierwsze sześć znaków kodu. Kwota inwestycji, waluta i udział w portfelu pozostają poza modelem.
+
+## Jak powstaje odpowiedź?
+
+```mermaid
+flowchart TD
+    A["Wiersz z pliku testowego"] --> B["grp · grupa instrumentów"]
+    A --> C["title · FIGMA INC"]
+    A --> D["category · akcja według funduszu"]
+    B --> E["Sprawdzenie podziału danych"]
+    C --> F["Model wskazuje akcję"]
+    F --> G["Porównanie odpowiedzi"]
+    D --> G
+    G --> H["W tym przykładzie obie odpowiedzi są zgodne"]
+```
+
+## Słownik skrótów
+
+| Skrót w danych lub kodzie | Znaczenie |
 |---|---|
-| EC | Akcje zwykłe |
-| DBT | Instrumenty dłużne zaklasyfikowane w raporcie jako DBT |
-| ABS-MBS | Papiery zabezpieczone kredytami hipotecznymi, stanowiące odrębną kategorię w N-PORT |
+| **SEC** | U.S. Securities and Exchange Commission. Amerykański urząd, który publikuje dane z raportów funduszy. |
+| **N-PORT** | Nazwa formularza, w którym fundusze wykazują m.in. skład portfela. |
+| **CUSIP** | Dziewięcioznakowy identyfikator instrumentu. Pozwala rozpoznać tę samą emisję pod różnymi nazwami. |
+| **EC** | Akcje zwykłe. Akcja daje udział w spółce. |
+| **DBT** | Instrumenty dłużne, np. obligacje. Emitent zobowiązuje się do spłaty długu. |
+| **ABS-MBS** | Papiery zabezpieczone kredytami hipotecznymi. Spłaty kredytów stanowią źródło wypłat. W formularzu mają własną kategorię, odrębną od DBT. |
+| **EDA** | Analiza eksploracyjna danych. Sprawdza się m.in. braki, powtórzenia i liczebność kategorii. |
+| **TF-IDF** | Sposób zamiany tekstu na liczby. Fragment nazwy obecny w niemal każdym opisie dostaje mniejszą wagę niż fragment charakterystyczny dla niewielu opisów. |
+| **SVM** | Maszyna wektorów nośnych (ang. *support vector machine*). Model uczy się rozdzielać kategorie na podstawie przykładów. |
+| **F1 i Macro F1** | F1 to średnia harmoniczna precyzji i pełności dla jednej kategorii. Macro F1 to średnia wyników F1, w której każda kategoria liczy się tak samo. |
 
-Przyjęto, że klasyfikacja odbywa się po zebraniu raportów za dany okres. Dla każdej emisji wybrano najczęściej występującą nazwę po ujednoliceniu pisowni. W przypadku remisu decydowała kolejność alfabetyczna. Wykluczono kody o sprzecznych kategoriach oraz obserwacje bez użytecznego opisu.
+## Jak podzielono dane?
 
-### Podział danych
+W każdym wydaniu pozostawiono po jednym wierszu na kod instrumentu. Pominięto m.in. kody z różnymi kategoriami w raportach oraz wpisy bez użytecznej nazwy. Przy remisie między najczęstszymi nazwami decydowała kolejność alfabetyczna. Kwartał określa wydanie danych.
 
-- **IV kwartał 2024 r.** Na podstawie skrótu pierwszych sześciu znaków [CUSIP](https://www.cusip.com/identifiers.html?section=CUSIP) wybrano około jednej czwartej grup emisji. Z walidacji i testu usunięto 6 572 wpisy o nazwach występujących już w innych częściach danych. Do uczenia pozostało 48 351 kodów, do walidacji 11 086, a do testu wewnętrznego 9 565.
-- **IV kwartał 2025 r.** Do testu zewnętrznego włączono 12 324 kody. Ani ich prefiksy, ani wybrane nazwy po ujednoliceniu pisowni nie występowały w całej tabeli z IV kwartału 2024 r. Rozdzielenie prefiksów nie gwarantuje rozdzielenia wszystkich spółek z tej samej grupy kapitałowej.
+| Etap | Wydanie | Liczba instrumentów | Zastosowanie |
+|---|---|---:|---|
+| Uczenie | IV kw. 2024 | 48 351 | Nauka związku między nazwami i kategoriami |
+| Walidacja | IV kw. 2024 | 11 086 | Wybór metody |
+| Test wewnętrzny | IV kw. 2024 | 9 565 | Sprawdzenie wyboru na odłożonych danych z tego samego wydania |
+| Test zewnętrzny | IV kw. 2025 | 12 324 | Ocena na nowych nazwach i grupach instrumentów |
 
-Wyniki pilotażu z 2024 r. były już znane, dlatego przed oceną danych z 2025 r. zapisano [plan testu zewnętrznego](https://github.com/AndriiKuzmychenko/sturdy-happiness/blob/9e9d059e908ddeb164afed45220bbe38dfa6ac41/PROTOKOL.md). Zachowano pierwotny wybór modelu i jego ustawienia.
+**Dlaczego nie wystarczyło losowanie wierszy?** W zbiorze uczącym na 48 351 instrumentów przypadało tylko 25 305 różnych nazw. Ten sam opis mógłby trafić do nauki i do testu. Model mógłby go wtedy zapamiętać.
 
-## Porównanie metod
+Z wydania z 2024 r. wybrano około jednej czwartej grup. Całe grupy przydzielono do jednej części danych, a z walidacji i testu usunięto 6 572 wpisy z powtarzającymi się między częściami nazwami. W teście z 2025 r. pominięto każdy instrument, którego grupę **lub** ujednoliconą nazwę znaleziono w pełnej tabeli z 2024 r. Takie kryterium nadal dopuszcza podobne nazwy i spółki powiązane kapitałowo.
 
-Do wyboru metody wykorzystano **Macro F1**. Jest to średnia wartości F1 dla trzech klas. Każda klasa ma w niej jednakową wagę, choć akcje stanowią jedynie 6,5% zbioru uczącego.
+## Wyniki
+
+Sprawdzono pięć sposobów przypisywania kategorii. Najprostszy zawsze wybiera najliczniejszą kategorię. Reguły ręczne szukają z góry ustalonych słów, a słownik korzysta ze słów typowych dla kategorii w danych uczących. Dwa modele uczą się też na fragmentach słów o długości trzech i czterech znaków. Słownik i sposób nadawania wag fragmentom tekstu (TF-IDF) ustalono wyłącznie na danych uczących.
+
+**Dlaczego Macro F1?** Akcje stanowiły tylko 6,5% zbioru uczącego. Sama trafność, czyli odsetek zgodnych odpowiedzi, mogłaby ukryć trudności z ich rozpoznawaniem. W Macro F1 każda z trzech kategorii odpowiada za jedną trzecią wyniku. Im bliżej 1, tym lepiej.
 
 | Metoda | Walidacja 2024 | Test wewnętrzny 2024 | Test zewnętrzny 2025 |
 |---|---:|---:|---:|
-| Zawsze DBT | 0,2542 | 0,2558 | 0,2550 |
+| Zawsze instrument dłużny | 0,2542 | 0,2558 | 0,2550 |
 | Reguły ręczne | 0,3911 | 0,3927 | 0,4323 |
 | Słownik ze zbioru uczącego | 0,8105 | 0,8171 | 0,7231 |
 | Regresja logistyczna | 0,8690 | 0,8959 | 0,9042 |
-| **Liniowy SVM** | **0,8834** | **0,8958** | **0,9128** |
+| **Liniowa maszyna wektorów nośnych (SVM)** | **0,8834** | **0,8958** | **0,9128** |
 
-Na walidacji najwyższy wynik uzyskano dla liniowego SVM. W teście wewnętrznym wyniki obu modeli były niemal identyczne. W teście zewnętrznym SVM poprawnie rozpoznał 11 530 instrumentów. Najniższą precyzję odnotowano dla akcji. Spośród 1 416 wskazań tej klasy 1 183 zgadzały się z raportem.
+**Wybór modelu.** Na walidacji wygrał liniowy SVM. W teście wewnętrznym regresja uzyskała nieznacznie lepszy wynik. Zgodnie z [planem oceny](PROTOKOL.md) przed testem z 2025 r. zachowano wcześniejszy wybór i ustawienia. Różne warunki doboru prób utrudniają porównanie lat.
 
-Wynik sprawdzono również po nadaniu każdej unikalnej nazwie łącznej wagi 1. W tym wariancie Macro F1 dla SVM wyniosło 0,9129. Powtórzenia nazw miały więc niewielki wpływ na wynik zewnętrzny.
+**Przykład dla akcji w 2025 r.** Spośród 1 416 wskazań modelu „akcja” z raportem zgadzały się 1 183. To **precyzja** (83,5%). Fundusze zgłosiły łącznie 1 364 akcje, z których model rozpoznał te same 1 183. To **pełność** (86,7%). [Definicje miar](https://scikit-learn.org/stable/modules/model_evaluation.html#classification-metrics) i [wyniki dla każdej kategorii](results/by_class.csv) pozwalają sprawdzić obliczenia.
 
-## Które wpisy warto sprawdzić w pierwszej kolejności?
+## Kolejność kontroli
 
-Dla każdego wpisu obliczono różnicę między dwoma najwyższymi wynikami SVM. Mała różnica oznacza, że model przypisał dwóm klasom zbliżone wyniki. Takie przypadki uzyskały pierwszeństwo. Różnica służy wyłącznie do ustalenia kolejności kontroli.
+Model przyznaje każdej kategorii wynik. Gdy dwa najlepsze wyniki są bliskie, trudniej wskazać jedną odpowiedź. Takie wpisy skierowano do kontroli w pierwszej kolejności. Kolejność ustalono przed porównaniem odpowiedzi z raportami.
 
-Przyjęto limit 20% wpisów i zaokrąglono liczbę kontroli w dół do 2 464. W każdym wariancie oceniano te same wskazania SVM. Dla dwóch metod z losowaniem podano wartości oczekiwane.
+Przy limicie 20% z 12 324 wpisów można sprawdzić 2 464. We wszystkich wariantach oceniano te same wskazania SVM. W [czwartym notatniku](04_test.ipynb) odtworzono też oba przykłady z początku opisu. `ALEANNA INC` zajęła 113. miejsce, a `FIGMA INC` zajęła 543. miejsce. Oba wpisy trafiłyby do kontroli, choć tylko w jednym wystąpiła rozbieżność.
 
-| Kolejność kontroli | Rozbieżności objęte kontrolą | Pozostałe rozbieżności |
-|---|---:|---:|
-| Losowanie z całej próby | 158,75 | 635,25 |
-| Najpierw wskazania EC, potem losowanie | 286,90 | 507,10 |
-| Od najmniejszej różnicy wyników SVM | **568** | **226** |
+| Które wpisy wybrano? | Ile z 794 rozbieżności trafiło do kontroli? |
+|---|---:|
+| Losowe wpisy | Średnio 159 |
+| Najpierw wszystkie wskazania „akcja”, pozostałe losowo | Średnio 287 |
+| Najpierw wpisy o najbardziej zbliżonych wynikach | **568** |
 
-**Rekomendacja.** Warto przeprowadzić pilotaż, w którym SVM podpowiada kolejność kontroli, a analityk weryfikuje kategorie w niezależnym źródle. Poza kolejką pozostało 226 rozbieżności, dlatego część pozostałych pozycji również powinna podlegać kontroli losowej. Nie zmierzono oszczędności czasu ani kosztów.
+W dwóch pierwszych wariantach podano zaokrąglone wartości oczekiwane. W trzecim wybrano **71,5% wszystkich rozbieżności** (568 z 794). Wśród samych sprawdzonych wpisów rozbieżności stanowiły **23,1%** (568 z 2 464).
 
-## Przebieg analizy
+**Rekomendacja.** W pilotażu warto powierzyć modelowi ustalanie kolejności, a analitykowi potwierdzanie kategorii w niezależnym źródle. Poza wybraną grupą pozostało 226 rozbieżności. Dlatego warto sprawdzać także losową próbę pozostałych wpisów i mierzyć czas pracy. W badaniu nie mierzono oszczędności.
+
+## Uruchomienie
+
+Aby przejrzeć obliczenia bez instalowania Pythona, proszę pobrać i rozpakować **projekt.zip**, a następnie otworzyć **analiza.html** w przeglądarce. Plik działa bez internetu.
 
 1. [Analiza eksploracyjna danych](01_eda.ipynb) obejmuje jakość danych, liczebność klas i powtarzalność nazw.
 2. [Podział danych](02_split.ipynb) wyjaśnia ryzyko zapamiętania nazw i sposób sprawdzenia rozłączności prób.
 3. [Walidacja](03_validation.ipynb) przedstawia sposób budowy słownika, cechy tekstowe i porównanie metod.
 4. [Ocena końcowa](04_test.ipynb) zawiera macierz pomyłek, analizę rozbieżności i ocenę kolejności kontroli.
 
-## Instrukcja odtworzenia obliczeń
+<details>
+<summary>Odtworzenie obliczeń w Pythonie</summary>
 
 Do samodzielnego uruchomienia analizy potrzebny jest Python 3.13. W systemie Windows proszę otworzyć PowerShell w katalogu rozpakowanego projektu i wykonać poniższe polecenia. Instalacja bibliotek wymaga połączenia z internetem. Obie próby danych dołączono do archiwum.
 
@@ -92,7 +150,9 @@ W systemach macOS i Linux ścieżka do interpretera to `.venv/bin/python`. Skryp
 | `package.py` | Przygotowanie dokumentu HTML oraz archiwum ZIP |
 | `prepare.py` | Opcjonalne pobranie pełnych tabel i sprawdzenie zgodności próbek |
 
-## Źródła i ograniczenia
+</details>
+
+## Źródła i zakres pracy
 
 Dane pochodzą z [SEC Form N-PORT Data Sets](https://www.sec.gov/data-research/sec-markets-data/form-n-port-data-sets). Opis tabeli `FUND_REPORTED_HOLDING` podano w punkcie 5.10 [dokumentacji SEC](https://www.sec.gov/files/nport_readme.pdf). Kwartał określa wydanie danych. Daty wyceny poszczególnych pozycji mogą się różnić.
 
@@ -100,8 +160,6 @@ Po błędzie HTTP 403 przy próbie pobrania archiwum SEC wykorzystano [publiczn�
 
 Skrypt [prepare.py](prepare.py) pobiera łącznie około 427 MB, sprawdza sumy kontrolne i odtwarza obie próby. Jeżeli pliki próbek już istnieją, porównuje ich treść z odtworzonymi danymi. Liczebności na poszczególnych etapach zapisano w [tabeli audytu](results/audit.csv).
 
-Wyniki dotyczą wyłącznie kodów z jednoznaczną kategorią w obrębie trzech badanych klas. Na podstawie dwóch różnych prób nie można stwierdzić, czy jakość klasyfikacji rośnie w czasie. W dalszych pracach warto uwzględnić powiązanie z kartoteką instrumentów, obsługę innych kategorii oraz pomiar czasu weryfikacji.
-
-## Zakres pracy
+[Opis identyfikatora CUSIP](https://www.cusip.com/identifiers.html?section=CUSIP) · [Kody kategorii](https://sec-api.io/docs/n-port-data-api) · [Plan zapisany przed testem](https://github.com/AndriiKuzmychenko/sturdy-happiness/blob/9e9d059e908ddeb164afed45220bbe38dfa6ac41/PROTOKOL.md)
 
 Projekt przygotowano indywidualnie. Temat i cel badania wybrano samodzielnie. Do przygotowania kodu, wykonania obliczeń oraz opracowania analizy i prezentacji wykorzystano narzędzie Codex. Układ i grafiki prezentacji pochodzą z szablonu UEP udostępnionego na zajęciach.
