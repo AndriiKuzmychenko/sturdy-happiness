@@ -106,7 +106,7 @@ def main():
                 csv = data.to_csv(index=False, lineterminator="\n").encode()
                 path.write_bytes(gzip.compress(csv, mtime=0))
     (ROOT / "results").mkdir(exist_ok=True)
-    pd.DataFrame(audit).to_csv(ROOT / "results/audit.csv", index=False)
+    pd.DataFrame(audit).to_csv(ROOT / "results/audit.csv", index=False, lineterminator="\n")
 
 
 if __name__ == "__main__":
