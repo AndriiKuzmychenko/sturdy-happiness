@@ -1,4 +1,7 @@
 """Testy kontroli danych, reguł i obliczeń. Polecenie uruchomienia testów to python -m pytest -q."""
+import hashlib
+from zipfile import ZipFile
+
 import duckdb
 import numpy as np
 import pandas as pd
@@ -6,7 +9,7 @@ import pytest
 
 from experiment import (ROOT, check_disjoint, dictionary_predict, read_sample,
                         review, review_order, split, word_dictionary)
-from prepare import prepare_period
+from prepare import HASHES, prepare_period, read_sec
 
 
 def test_cusip_conflict_and_unseen_data():
@@ -118,3 +121,31 @@ def test_review_order_ignores_reported_categories():
     b = review_examples(part.assign(category='DBT'), pred, gap)
     pd.testing.assert_frame_equal(a.drop(columns='category'), b.drop(columns='category'))
     assert a['rank'].tolist() == [2, 3]
+
+
+def test_sec_uses_text_fields_and_correct_report_keys(tmp_path, monkeypatch):
+    z = tmp_path / '2025q4_nport.zip'
+    with ZipFile(z, 'w') as archive:
+        archive.writestr('FUND_REPORTED_HOLDING.tsv',
+                         'ACCESSION_NUMBER\tISSUER_CUSIP\tISSUER_TITLE\tASSET_CAT\n'
+                         '0011\t001234567\t"XYZ" INC\tEC\n'
+                         '0012\t001234568\t\t\n')
+        archive.writestr('FUND_REPORTED_INFO.tsv',
+                         'ACCESSION_NUMBER\tSERIES_ID\n0011\tS000000001\n0012\tS000000002\n')
+    monkeypatch.setitem(HASHES, 2025, hashlib.sha256(z.read_bytes()).hexdigest())
+    with duckdb.connect() as db:
+        read_sec(db, tmp_path, 2025, with_funds=True)
+        assert db.sql("""SELECT issuer_cusip, issuer_title, asset_cat, series_id
+                         FROM raw JOIN funds USING(accession_number) ORDER BY 1""").fetchall() == [
+            ('001234567', '"XYZ" INC', 'EC', 'S000000001'), ('001234568', None, None, 'S000000002')]
+        read_sec(db, tmp_path, 2025)
+        assert db.sql('SELECT * FROM raw ORDER BY 1').fetchall()[0] == ('001234567', '"XYZ" INC', 'EC')
+
+
+def test_sec_rejects_missing_or_changed_input(tmp_path):
+    with duckdb.connect() as db:
+        with pytest.raises(FileNotFoundError, match='2024q4_nport.zip'):
+            read_sec(db, tmp_path, 2024)
+        (tmp_path / '2024q4_nport.zip').write_bytes(b'wrong input')
+        with pytest.raises(ValueError, match='SHA-256'):
+            read_sec(db, tmp_path, 2024)

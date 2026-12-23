@@ -1,34 +1,56 @@
-"""Opcjonalne odtworzenie obu prób. Wymaga dostępu do plików Parquet."""
-from pathlib import Path
+"""Odtworzenie obu prób bezpośrednio z archiwów SEC Form N-PORT."""
+import argparse
 import gzip
 import hashlib
+from pathlib import Path
 import shutil
-import urllib.request
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 import duckdb
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "a9ace4083d364415e6e558c3514d9e6aa3519519"
-SOURCE = f"https://huggingface.co/datasets/trader298/sec-nport/resolve/{VERSION}"
 HASHES = {
-    2024: "f367ac8a2b3c00dc629faaa1709996ecfe9a4257ffcee3f117a19e11161224aa",
-    2025: "b43245dfc257a5761ab473960e11c3ae41d22e4db183a7a44c2719f09e868580",
+    2024: '449963cd187fc40774dd947c6302863c9d958369f747b196d957eab999501465',
+    2025: '4ebb169e6cc0745b4cc65de4e83ea4916c7ad39146c383007e078b6223af8dea',
 }
 
 
-def source_file(year):
-    path = ROOT / "data" / f"{year}q4.parquet"
-    path.parent.mkdir(exist_ok=True)
-    if not path.exists():
-        url = f"{SOURCE}/FUND_REPORTED_HOLDING/year={year}/quarter=4/data.parquet"
-        with urllib.request.urlopen(url, timeout=120) as src, path.with_suffix(".part").open("wb") as dst:
-            shutil.copyfileobj(src, dst)
-        path.with_suffix(".part").replace(path)
-    with path.open("rb") as f:
-        digest = hashlib.file_digest(f, "sha256").hexdigest()
-    if digest != HASHES[year]:
-        raise ValueError(f"Niezgodna suma SHA-256. Proszę sprawdzić plik {path.name}.")
-    return path
+def archive_dir():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--archives', type=Path, default=ROOT / 'data/sec',
+                        help='Folder z plikami 2024q4_nport.zip i 2025q4_nport.zip')
+    return parser.parse_args().archives
+
+
+def read_sec(db, folder, year, *, with_funds=False):
+    """Sprawdza wersję archiwum i wczytuje tylko potrzebne pola jako tekst."""
+    path = folder / f'{year}q4_nport.zip'
+    if not path.is_file():
+        raise FileNotFoundError(f'Brak {path}. Proszę wskazać katalog archiwów opcją --archives.')
+    with path.open('rb') as src:
+        if hashlib.file_digest(src, 'sha256').hexdigest() != HASHES[year]:
+            raise ValueError(f'Niezgodna suma SHA-256. Proszę sprawdzić plik {path.name}.')
+    columns = 'issuer_cusip, issuer_title, asset_cat'
+    if with_funds:
+        columns += ', accession_number'
+    tables = [('HOLDING', 'raw', columns)]
+    if with_funds:
+        tables.append(('INFO', 'funds', 'accession_number, series_id'))
+    with ZipFile(path) as archive, TemporaryDirectory() as tmp:
+        for suffix, table, fields in tables:
+            name = f'FUND_REPORTED_{suffix}.tsv'
+            if archive.namelist().count(name) != 1:
+                raise ValueError(f'W {path.name} oczekiwano dokładnie jednej tabeli {name}.')
+            tsv = Path(tmp) / name
+            with archive.open(name) as src, tsv.open('wb') as dst:
+                shutil.copyfileobj(src, dst, length=1024**2)
+            # Wartości mogą zawierać cudzysłowy i początkowe zera.
+            db.execute(f"""
+                CREATE OR REPLACE TEMP TABLE {table} AS
+                SELECT {fields} FROM read_csv(?, delim='\t', quote='', header=true,
+                                              all_varchar=true, sample_size=5000)
+            """, [str(tsv)])
 
 
 def prepare_period(db, year):
@@ -93,11 +115,12 @@ def prepare_period(db, year):
 def main():
     import pandas as pd
 
+    folder = archive_dir()
     audit = []
     with duckdb.connect() as db:
         db.execute("SET threads=4")
         for year, filename in [(2024, "sample.csv.gz"), (2025, "external.csv.gz")]:
-            db.read_parquet(str(source_file(year))).create_view("raw", replace=True)
+            read_sec(db, folder, year)
             data, counts = prepare_period(db, year)
             print(counts)
             audit.append(counts)
@@ -107,7 +130,7 @@ def main():
                 pd.testing.assert_frame_equal(data, pd.read_csv(path, keep_default_na=False, dtype=str))
             else:
                 csv = data.to_csv(index=False, lineterminator="\n").encode()
-                path.write_bytes(gzip.compress(csv, mtime=0))
+                path.write_bytes(gzip.compress(csv, compresslevel=9, mtime=0))
     (ROOT / "results").mkdir(exist_ok=True)
     pd.DataFrame(audit).to_csv(ROOT / "results/audit.csv", index=False, lineterminator="\n")
 
