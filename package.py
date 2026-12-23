@@ -1,4 +1,5 @@
 """Przygotowanie wersji HTML i archiwum ZIP do złożenia na platformie Moodle."""
+import csv
 from html import escape
 from pathlib import Path
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
@@ -13,7 +14,7 @@ FILES = NOTEBOOKS + [
     'README.md', 'PROTOKOL.md', 'requirements.txt', 'sample.csv.gz', 'external.csv.gz',
     'experiment.py', 'prepare.py', 'test_project.py', 'build_notebooks.py', 'build_pdf.py',
     'package.py', 'prezentacja.pdf', 'szablon/naglowek.jpg', 'szablon/okladka.jpg', 'results/audit.csv', 'results/metrics.csv',
-    'results/matrix.csv', 'results/by_class.csv', 'results/review.csv',
+    'results/examples.csv', 'results/matrix.csv', 'results/by_class.csv', 'results/review.csv',
 ]
 
 HEADER = """<!doctype html>
@@ -50,10 +51,18 @@ header td code{white-space:nowrap}
  header details:last-of-type td:first-child{width:7rem}
 }
 @media print{section{break-before:page}pre{white-space:pre-wrap} details{display:none}}
+article{margin:2rem 0;border-block:1px solid #bbcec1;padding:0 0 1.3rem}
+article h2{margin-top:1.3rem}
+article details{border-top:1px solid #d5e0d9;padding:.72rem 0}
+article summary{color:#193c2a}article summary span{font-weight:400}
+article summary small{display:block;color:#446253;font-weight:400;margin-left:1rem}
+article details p{margin:.5rem 1rem 0}article details[open]{background:#f2f7f3}
+@media print{article{display:none}}
 </style>
 <body><header><h1>Klasyfikacja instrumentów finansowych na podstawie nazw</h1>
 <p>Andrii Kuzmychenko, Podstawy sztucznej inteligencji, UEP</p>
-<p>W spisie inwestycji funduszu widnieje nazwa FIGMA INC. Czy da się z niej odczytać, co kupił fundusz? W teście model wskazał akcję, zgodnie z raportem. Dla nazwy ALEANNA INC wskazał instrument dłużny, choć w raporcie widniała akcja.</p>
+<p><strong>Które propozycje modelu analityk powinien sprawdzić najpierw?</strong> Jeśli kod pozwala odnaleźć kategorię w wiarygodnej kartotece, wystarczy ją pobrać. W badaniu zasymulowano sytuację, w której pozostała tylko nazwa.</p>
+<p>Ukryto znane odpowiedzi funduszy. Model zaproponował kategorię dla każdego wpisu i ustalił kolejność kontroli. Pierwszeństwo miały nazwy, przy których dwie najwyższe oceny były zbliżone.</p>
 <p>Wyniki i wykresy można przeglądać bez połączenia z internetem. Aby sprawdzić sposób wykonania obliczeń, proszę rozwinąć odpowiednią sekcję „Kod”.</p>
 """
 
@@ -72,10 +81,38 @@ def guide():
         yield f'<details><summary>{heading}</summary>{render(body)}</details>'
 
 
+def demonstration():
+    """Trzy przypadki z testu. Ujawnienie odpowiedzi zmienia tylko widok."""
+    labels = {'EC': 'akcja', 'DBT': 'instrument dłużny', 'ABS-MBS': 'papier hipoteczny'}
+    with (ROOT / 'results/examples.csv').open(encoding='utf-8') as f:
+        rows = list(csv.DictReader(f))
+    out = ['<article><h2>Trzy wpisy z kolejki</h2>',
+           '<p>Limit wynosi 2 464 z 12 324 wpisów. Im mniejsza różnica ocen, tym wcześniej '
+           'wypada kontrola. Aby zobaczyć odpowiedź funduszu, proszę rozwinąć wybrany wpis.</p>']
+    for row in rows:
+        rank = int(row['rank'])
+        status = 'w limicie' if rank <= 2464 else 'poza limitem'
+        gap = f"{float(row['gap']):.3f}".replace('.', ',')
+        match = row['category'] == row['model']
+        result = ('Zgodność. Sprawdzenie tej pozycji również zajmuje czas.' if match else
+                  'Rozbieżność. Wpis trafiłby do analityka.' if rank <= 2464 else
+                  'Rozbieżność. Ten wpis pozostałby poza kontrolą.')
+        out.append(f'<details><summary>{rank}. {escape(row["title"])} '
+                   f'<span>({status})</span><small>Propozycja modelu — {labels[row["model"]]}. '
+                   f'Różnica ocen — {gap} pkt.</small></summary>'
+                   f'<p><strong>W raporcie funduszu — {labels[row["category"]]}.</strong> '
+                   f'{result}</p></details>')
+    out.append('<p><strong>W całym teście</strong> do kontroli trafiło 568 z 794 rozbieżności '
+               '(71,5%). Przy losowaniu oczekiwano około 159. Różnica zdań z modelem nie dowodzi '
+               'błędu funduszu. Potrzebna jest niezależna weryfikacja.</p></article>')
+    return ''.join(out)
+
+
 def offline():
     labels = ['Analiza eksploracyjna danych', 'Podział prób', 'Walidacja', 'Wyniki i kolejność kontroli']
     out = [HEADER, *guide(), '<nav><ol>'] + [f'<li><a href="#n{i}">{s}</a></li>' for i, s in enumerate(labels, 1)]
     out.append('</ol></nav></header>')
+    out.append(demonstration())
     captions = iter(CAPTIONS)
     for n, file in enumerate(NOTEBOOKS, 1):
         book = nbformat.read(ROOT / file, as_version=4)

@@ -4,6 +4,7 @@ from importlib.metadata import distribution
 from pathlib import Path
 
 import pandas as pd
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.pdfbase import pdfmetrics as fm
 from reportlab.pdfbase.ttfonts import TTFont
@@ -15,6 +16,9 @@ for key, weight in [('A', 'Regular'), ('B', 'Bold')]:
     font = distribution('font-roboto').locate_file(f'font_roboto/files/Roboto-{weight}.ttf')
     fm.registerFont(TTFont(key, str(font)))
 
+# Identyfikatory grafik zależą od zawartości, niezależnie od ścieżki projektu.
+cover = ImageReader(str(base / 'szablon/okladka.jpg'))
+header = ImageReader(str(base / 'szablon/naglowek.jpg'))
 pdf = Canvas(str(base / 'prezentacja.pdf'), pagesize=(720, 540), invariant=True)
 pdf.setAuthor('Andrii Kuzmychenko')
 pdf.setTitle('Klasyfikacja instrumentów finansowych na podstawie nazw')
@@ -103,7 +107,7 @@ def page(title, subtitle, size=32):
     pdf.bookmarkPage(str(i))
     pdf.addOutlineEntry(subtitle, str(i))
     # Położenie i rozmiar grafiki ze wzorca UEP, w punktach PowerPoint.
-    pdf.drawImage(str(base/'szablon/naglowek.jpg'),8.5,540-85.25,711.5,76.125)
+    pdf.drawImage(header,8.5,540-85.25,711.5,76.125)
     text(362.8,73,title,size,'A','#111111','center',453)
     text(L,131,subtitle,22,'B',green)
 
@@ -151,7 +155,7 @@ def link(x,y,label,url):
 
 
 # 1. Dane autora i zakres pracy na stronie tytułowej.
-pdf.drawImage(str(base/'szablon/okladka.jpg'), 0, 301, 720, 239)
+pdf.drawImage(cover, 0, 301, 720, 239)
 text(360, 268, 'Podstawy sztucznej inteligencji', 19, 'A', green, 'center')
 text(360, 320, 'Klasyfikacja instrumentów', 34, 'B', ink, 'center')
 text(360, 360, 'finansowych na podstawie nazw', 34, 'B', ink, 'center')
@@ -160,15 +164,18 @@ text(360, 448, 'Projekt indywidualny. Temat i cel badania wybrano samodzielnie.'
 text(360, 470, 'Kod, obliczenia, analizę i raport przygotowano z pomocą narzędzia Codex.', 15, 'A', grey, 'center')
 pdf.showPage()
 
-# 2. Dwa rzeczywiste przykłady z testu zewnętrznego.
-page('Cel badania', 'Czy sama nazwa wystarczy do rozpoznania inwestycji?')
-para(L, 179, 'W zestawieniu inwestycji funduszu widnieje nazwa spółki. Brakuje informacji, czy fundusz kupił jej akcje, czy pożyczył jej pieniądze, kupując na przykład obligacje.', lines=3)
-para(L, 253, 'W teście z 2025 r. modelowi podano tylko nazwy. Następnie porównano jego odpowiedzi z kategoriami zapisanymi w raportach funduszy.', lines=3)
-table(['Nazwa', 'Wskazanie modelu', 'Zapis w raporcie'],
-      [['FIGMA INC', 'Akcja zwykła', 'Akcja zwykła'],
-       ['ALEANNA INC', 'Instrument dłużny', 'Akcja zwykła']],
-      [55, 247, 480], top=315, dy=36, left=(0, 1, 2))
-para(L, 466, 'Drugi wpis wymaga wyjaśnienia. Jak wybrać takie przypadki, gdy analityk może sprawdzić tylko co piątą pozycję?', font='B', color=green, lines=2)
+# 2. Kolejność kontroli ustalono przed porównaniem z kategoriami.
+page('Cel badania', 'Kiedy analitykowi przyda się podpowiedź modelu?')
+para(L, 174, 'Jeśli kod instrumentu prowadzi do wiarygodnej kartoteki, wystarczy pobrać kategorię. Co zrobić, gdy po kodzie nie udało się znaleźć dopasowania, a w zestawieniu pozostała tylko nazwa?', lines=3)
+para(L, 259, 'Na czas testu ukryto rodzaj inwestycji podany w raporcie. Model otrzymał tylko nazwę. Zaproponował kategorię i ustalił kolejność kontroli.', lines=2)
+examples = pd.read_csv(base / 'results/examples.csv').sort_values('rank')
+assert examples['rank'].tolist() == [113, 543, 3547]
+labels = {'DBT': 'Dług', 'EC': 'Akcja', 'ABS-MBS': 'Papier hipoteczny'}
+table(['Miejsce', 'Nazwa', 'Model', 'Fundusz'],
+      [[num(r.rank), r.title, labels[r.model], labels[r.category]]
+       for r in examples.itertuples()],
+      [55, 140, 400, 566], top=305, dy=32, left=(0, 1, 2, 3))
+para(L, 470, 'Ile rozbieżności z raportem uda się znaleźć, jeśli analityk może sprawdzić tylko co piąty wpis?', font='B', color=green, lines=2)
 pdf.showPage()
 
 # 3. Pola i źródło danych.
@@ -177,16 +184,16 @@ para(L, 175, 'Wykorzystano publiczną kopię danych z formularzy N-PORT. Fundusz
 link(L, 256, 'Opis pól w formularzu', source)
 link(298, 256, 'Kopia danych użyta w badaniu', mirror)
 table(['Pole w raporcie', 'Przykład', 'Rola w badaniu'],
-      [['ISSUER_CUSIP', '316841105', 'Kod tego samego instrumentu'],
+      [['ISSUER_CUSIP', '316841105', 'Kod do łączenia wpisów o tej emisji'],
        ['ISSUER_TITLE', 'Figma Inc', 'Nazwa przekazana modelowi'],
        ['ASSET_CAT', 'EC', 'Kategoria z raportu (tu akcja zwykła)']],
       [55, 217, 363], top=287, dy=35, highlight=2, left=(0, 1, 2))
-para(L, 465, 'Dla tego kodu znaleziono 169 wpisów i 11 wersji nazwy. Po ujednoliceniu pisowni najczęściej występowała nazwa FIGMA INC. Zachowano ją raz.', lines=2)
+para(L, 465, 'Dla tego kodu zebrano 169 wpisów i 11 wersji nazwy. Po ujednoliceniu pisowni zachowano jeden wpis z najczęstszą nazwą, FIGMA INC.', lines=2)
 pdf.showPage()
 
 # 4. Analiza danych i rozdzielenie prób.
 page('Podział danych', 'Jak ograniczono zapamiętywanie nazw?')
-para(L, 171, 'Na 48 351 instrumentów w zbiorze uczącym przypadało 25 305 różnych nazw. Aby model nie dostał w teście znanych opisów, między zbiorami rozdzielono nazwy i grupy kodów o tych samych pierwszych sześciu znakach.', lines=3)
+para(L, 171, 'Na 48 351 instrumentów w zbiorze uczącym przypadało 25 305 różnych nazw. Aby ograniczyć ryzyko zapamiętania odpowiedzi, rozdzielono zarówno nazwy, jak i grupy kodów o tych samych pierwszych sześciu znakach.', lines=3)
 categories = [('Akcje zwykłe', 'EC'), ('Instrumenty dłużne', 'DBT'),
               ('Papiery hipoteczne', 'ABS-MBS')]
 parts = [train, valid, test, external]
@@ -194,13 +201,13 @@ rows = [[label] + [num(d.category.eq(key).sum()) for d in parts] for label, key 
 rows.append(['Razem'] + [num(len(d)) for d in parts])
 table(['Rodzaj inwestycji', 'Nauka 2024', 'Walidacja 2024', 'Test 2024', 'Test 2025'],
       rows, [55, 318, 452, 555, 665], top=240, dy=33, highlight=4)
-para(L, 436, 'Formularz osobno wyróżnia papiery zabezpieczone kredytami hipotecznymi. Do testu z IV kwartału 2025 r. wybrano wyłącznie nazwy i grupy, których nie było w całym wydaniu z IV kwartału 2024 r.', lines=3)
+para(L, 436, 'Pominięto kody ze sprzecznymi kategoriami. Do testu z IV kwartału 2025 r. wybrano nazwy i grupy kodów nieobecne w wydaniu sprzed roku. Przy pustej kategorii w źródle brakowało też użytecznej nazwy.', lines=3)
 pdf.showPage()
 
 # 5. Metody i przebieg eksperymentu.
 page('Porównane metody', 'Czego modele uczą się z nazw?')
 para(L, 176, 'Porównano trzy proste metody. Pierwsza zawsze wskazywała instrument dłużny, bo takich przykładów było najwięcej. Druga szukała słów wybranych ręcznie. Trzecia korzystała ze słownika zbudowanego na danych uczących.', lines=3)
-para(L, 266, 'Dwa modele uczyły się rozpoznawać fragmenty słów o długości trzech i czterech znaków. Przykładami z nazwy ALEANNA są ALE i LEAN. Im więcej nazw w zbiorze uczącym zawierało fragment, tym niższą wagę mu nadano.', lines=3)
+para(L, 266, 'Oba modele uczyły się na fragmentach słów o długości trzech i czterech znaków. W nazwie ALEANNA występują np. ALE i LEAN. Im częściej fragment powtarzał się w różnych nazwach, tym mniejszą wagę mu nadano.', lines=3)
 point(357, 'Regresja logistyczna', 'Model szacuje prawdopodobieństwo każdej kategorii i wybiera tę z najwyższą wartością.')
 point(426, 'Liniowy SVM', 'Maszyna wektorów nośnych szuka granicy oddzielającej każdą kategorię od pozostałych. Dla każdej nazwy oblicza trzy wyniki. Wybiera kategorię z najwyższym wynikiem.')
 pdf.showPage()
@@ -209,7 +216,7 @@ pdf.showPage()
 page('Ocena jakości', 'Dlaczego sam odsetek trafień nie wystarcza?', 31)
 para(L, 174, 'Akcje stanowiły tylko 6,5% zbioru uczącego. Nawet przy wysokiej trafności, czyli dużym odsetku odpowiedzi zgodnych z raportem, model może pomijać wiele akcji.', lines=3)
 link(L, 237, 'Definicje miar w dokumentacji scikit-learn', definitions)
-text(L, 293, 'Jak model SVM rozpoznał akcje w teście z 2025 r.?', 18, 'B', green)
+text(L, 293, 'Jak SVM rozpoznawał akcje w teście z 2025 r.?', 18, 'B', green)
 point(334, 'Precyzja 83,5%', 'Model wskazał akcje 1 416 razy. W 1 183 przypadkach zgadzało się to z raportem.', x=202)
 point(398, 'Pełność 86,7%', 'Fundusze zgłosiły 1 364 akcje. Model rozpoznał 1 183 z nich.', x=202)
 point(453, 'Macro F1', 'F1 to średnia harmoniczna precyzji i pełności. O wyborze modelu decydowała średnia F1 z trzech kategorii. Każda miała taką samą wagę.', x=202)
@@ -224,18 +231,18 @@ scores = [[label] + [dec(metrics.loc[(p, key), 'macro_f1'])
           for p in ['walidacja', 'test_2024', 'test_2025']] for label, key in methods]
 table(['Metoda', 'Walidacja 2024', 'Test 2024', 'Test 2025'],
       scores, [55, 403, 536, 665], top=247, dy=31, highlight=5)
-para(L, 471, 'W pierwszym teście oba modele uzyskały niemal ten sam wynik. W drugim SVM wskazał kategorię zgodną z raportem dla 11 530 z 12 324 wpisów (93,6%).', lines=2)
+para(L, 471, 'W teście z 2024 r. oba modele uzyskały niemal ten sam wynik. W 2025 r. SVM zgodził się z raportem w 11 530 z 12 324 przypadków (93,6%).', lines=2)
 pdf.showPage()
 
 # 8. Interpretacja przy jednakowej liczbie kontroli.
-page('Rekomendacja', 'Które wpisy warto sprawdzić w pierwszej kolejności?')
-para(L, 172, 'W 2025 r. odnotowano 794 rozbieżności z raportami. Przy limicie 20% próby można sprawdzić 2 464 wpisy. Pierwszeństwo przyznano tym, dla których różnica między dwiema najwyższymi ocenami modelu była najmniejsza.', lines=3)
-text(L, 263, 'Liczba rozbieżności wśród 2 464 wybranych wpisów', 18, 'B', green)
+page('Rekomendacja', 'Czy warto zacząć od najmniej pewnych wskazań?')
+para(L, 172, 'Pierwszeństwo miały wpisy o najmniejszej różnicy między dwiema najwyższymi ocenami modelu. W limicie 20% zmieściły się ALEANNA i FIGMA. Poza limitem pozostała m.in. rozbieżność z miejsca 3 547.', lines=3)
+text(L, 263, 'Rozbieżności wśród 2 464 wybranych wpisów z 2025 r.', 18, 'B', green)
 bars([('Losowanie', review.loc['Losowo', 'wykryte'], 'średnio 159', grey),
       ('Najpierw wskazania „akcja”', review.loc['Najpierw EC', 'wykryte'], 'średnio 287', grey),
       ('Najmniejsza różnica ocen', found, num(found), green)],
      maximum=600, top=307, step=42, start=266, end=571)
-para(L, 438, 'Kontrola objęła 568 z 794 rozbieżności (71,5%). Poza nią pozostało 226.', font='B', color=green, lines=2)
-para(L, 476, 'W pilotażu warto zlecić modelowi wybór wpisów, a analitykowi potwierdzanie kategorii w niezależnym źródle i pomiar czasu kontroli.', lines=2)
+para(L, 438, 'Kolejka objęła 568 z 794 rozbieżności (71,5%). Pozostało 226.', font='B', color=green, lines=2)
+para(L, 476, 'Rozbieżność nie dowodzi błędu funduszu. W pilotażu warto potwierdzać kategorie w dokumentacji i porównać czas pracy z modelem i bez niego.', lines=2)
 pdf.showPage()
 pdf.save()
