@@ -1,23 +1,34 @@
 # Klasyfikacja instrumentów finansowych na podstawie nazw
 
-Andrii Kuzmychenko · Uniwersytet Ekonomiczny w Poznaniu · Podstawy sztucznej inteligencji
+**Które propozycje modelu analityk powinien sprawdzić najpierw?**
+
+Po zakończeniu kwartału analityk uzupełnia listę inwestycji funduszu. Gdy kod instrumentu prowadzi do wiarygodnej kartoteki, wystarczy pobrać z niej kategorię. Co zrobić, jeśli dopasowanie po kodzie się nie udało, a dostępna jest tylko nazwa?
+
+W projekcie model proponuje jedną z trzech kategorii i ustala kolejność ręcznej kontroli. **Przy limicie 2 464 kontroli w wybranej grupie znalazło się 568 rozbieżności z raportami funduszy. Przy losowaniu oczekiwano około 159.** Oba warianty dotyczą tych samych prognoz.
 
 [Raport PDF](prezentacja.pdf) · [Kod i dane w ZIP](https://github.com/AndriiKuzmychenko/sturdy-happiness/raw/refs/heads/main/projekt.zip) · [Pola w plikach](#pola-w-plikach) · [Słownik skrótów](#słownik-skrótów) · [Wyniki](#wyniki) · [Uruchomienie](#uruchomienie)
 
-## Co można odczytać z samej nazwy?
+Andrii Kuzmychenko · Uniwersytet Ekonomiczny w Poznaniu · Podstawy sztucznej inteligencji
 
-Fundusz prowadzi listę swoich inwestycji. Przy jednej z nich widnieje nazwa `FIGMA INC`, ale brakuje informacji o rodzaju inwestycji. Czy fundusz kupił akcję, czyli udział w spółce, czy na przykład obligację, czyli pożyczył pieniądze emitentowi?
+## Jak wygląda decyzja analityka?
 
-W badaniu zasymulowano taki brak. W raportach funduszy kategorie były znane. Na czas przewidywania ukryto je, a potem porównano odpowiedzi modelu z zapisami w raportach.
+W teście ukryto znane kategorie. Model zobaczył same nazwy i każdej z trzech kategorii przyznał punkty. Wybrał najwyżej ocenioną. **Im bliżej siebie były dwa najlepsze wyniki, tym wcześniej wpis trafiał do kontroli.** Dopiero potem porównano propozycje z raportami.
 
-| Nazwa widoczna dla modelu | Odpowiedź modelu | Zapis w raporcie funduszu |
-|---|---|---|
-| `FIGMA INC` | Akcja zwykła | Akcja zwykła |
-| `ALEANNA INC` | Instrument dłużny | Akcja zwykła |
+| Miejsce w kolejce | Nazwa | Propozycja modelu | Zapis funduszu | W limicie 2 464? |
+|---:|---|---|---|---|
+| 113 | ALEANNA INC | Instrument dłużny | Akcja | Tak |
+| 543 | FIGMA INC | Akcja | Akcja | Tak |
+| 3 547 | FANNIE MAE POOL FN DD1888 | Papier hipoteczny | Instrument dłużny | Nie |
 
-Oba przykłady pochodzą z testu z 2025 r. W drugim przypadku odpowiedzi się różnią. Taki wpis warto sprawdzić w dodatkowym źródle. Sama rozbieżność nie przesądza, kto się pomylił.
+W pierwszym przypadku kontrola objęłaby rozbieżność. W drugim analityk poświęciłby czas na sprawdzenie zgodnej odpowiedzi. W trzecim rozbieżność pozostałaby poza kolejką. [Dane do przykładu](results/examples.csv) pochodzą z pełnego testu z 2025 r.
 
-**Wynik w skrócie.** W 11 530 z 12 324 przypadków model wskazał tę samą kategorię co fundusz (93,6%). Gdyby można było sprawdzić tylko co piąty wpis, od których warto zacząć? [Porównanie trzech sposobów wyboru](#kolejność-kontroli) pokazuje, ile rozbieżności dałoby się w ten sposób znaleźć.
+## Po co model, skoro fundusz już podał odpowiedź?
+
+Jeśli obie tabele mają kategorię i wspólny kod, wystarczy bezpośrednio porównać wpisy. W badaniu odpowiedź funduszu służyła do nauki na starszych danych oraz do oceny prognoz na nowych. **Rozbieżność to różnica między prognozą a zapisem funduszu.** O tym, która kategoria jest właściwa, może rozstrzygnąć np. dokumentacja emisji.
+
+**To symulacja.** W źródle z IV kwartału 2024 r. kategorii brakowało w 440 wierszach, a w wydaniu z IV kwartału 2025 r. w ośmiu. Żaden z nich nie miał użytecznej nazwy. [Kontrola kompletności](results/audit.csv) pokazuje, dlaczego na potrzeby testu zasłonięto znane odpowiedzi. Wynik nie określa skuteczności na rzeczywistych brakach u konkretnego pracodawcy.
+
+Przykład z praktyki opisuje [europejski nadzór nad rynkiem papierów wartościowych (ESMA, s. 32 pliku PDF)](https://www.esma.europa.eu/sites/default/files/library/ESMA50-165-2391_MMF_market_2023.pdf#page=32). W raportach funduszy rynku pieniężnego stwierdzono m.in. nieprawidłowe oznaczenia sektora emitenta. Do weryfikacji wykorzystywano identyfikatory i dane z innych źródeł. To przykład potrzeby kontroli jakości danych. Projekt bada inne pole, czyli rodzaj instrumentu.
 
 ## Pola w plikach
 
@@ -29,7 +40,7 @@ Z 22 kolumn tabeli `FUND_REPORTED_HOLDING` wykorzystano trzy. Poniżej pokazano,
 |---|---|---|---|
 | `ISSUER_CUSIP` | `316841105` | `grp` → `29a66f2a…` | Kod pozwala połączyć wpisy o tym samym instrumencie. Z jego pierwszych sześciu znaków powstaje klucz grupy do podziału danych. |
 | `ISSUER_TITLE` | `Figma Inc` | `title` → `FIGMA INC` | Opis inwestycji po ujednoliceniu pisowni. **Tylko tę kolumnę otrzymuje model przy przewidywaniu.** |
-| `ASSET_CAT` | `EC` | `category` → `EC` | Kategoria podana przez fundusz. Podczas nauki jest przykładem prawidłowej odpowiedzi, a podczas testu służy do oceny. |
+| `ASSET_CAT` | `EC` | `category` → `EC` | Kategoria podana przez fundusz. Podczas nauki model poznaje powiązanie nazwy z kategorią. W teście kategorię ujawnia się dopiero przy ocenie. |
 
 W wydaniu z IV kwartału 2025 r. kod `316841105` pojawił się **169 razy w 11 wariantach pisowni**. Po zamianie liter na wielkie i usunięciu różnic w interpunkcji najczęstszą nazwą była `FIGMA INC` (84 wystąpienia). Do testu trafił jeden wiersz dla tego instrumentu.
 
@@ -46,14 +57,15 @@ grp,title,category
 
 ```mermaid
 flowchart TD
-    A["Wiersz z pliku testowego"] --> B["grp · grupa instrumentów"]
-    A --> C["title · FIGMA INC"]
-    A --> D["category · akcja według funduszu"]
-    B --> E["Sprawdzenie podziału danych"]
-    C --> F["Model wskazuje akcję"]
-    F --> G["Porównanie odpowiedzi"]
-    D --> G
-    G --> H["W tym przykładzie obie odpowiedzi są zgodne"]
+    A["Wpis z testu"] --> B["grp · grupa kodów"]
+    A --> C["title · ALEANNA INC"]
+    A --> D["category · odpowiedź ukryta"]
+    B --> E["Kontrola podziału danych"]
+    C --> F["Model proponuje dług"]
+    F --> G["Miejsce 113 w kolejce"]
+    G --> H["Porównanie po ustaleniu kolejności"]
+    D -->|Akcja| H
+    H --> I["Rozbieżność do wyjaśnienia"]
 ```
 
 ## Słownik skrótów
@@ -102,13 +114,13 @@ Sprawdzono pięć sposobów przypisywania kategorii. Najprostszy zawsze wybiera 
 
 **Wybór modelu.** Na walidacji wygrał liniowy SVM. W teście wewnętrznym regresja uzyskała nieznacznie lepszy wynik. Zgodnie z [planem oceny](PROTOKOL.md) przed testem z 2025 r. zachowano wcześniejszy wybór i ustawienia. Różne warunki doboru prób utrudniają porównanie lat.
 
+**Zgodność w teście z 2025 r.** W 11 530 z 12 324 przypadków model wskazał kategorię z raportu (93,6%). Pozostałe 794 odpowiedzi to rozbieżności.
+
 **Przykład dla akcji w 2025 r.** Spośród 1 416 wskazań modelu „akcja” z raportem zgadzały się 1 183. To **precyzja** (83,5%). Fundusze zgłosiły łącznie 1 364 akcje, z których model rozpoznał te same 1 183. To **pełność** (86,7%). [Definicje miar](https://scikit-learn.org/stable/modules/model_evaluation.html#classification-metrics) i [wyniki dla każdej kategorii](results/by_class.csv) pozwalają sprawdzić obliczenia.
 
 ## Kolejność kontroli
 
-Model przyznaje każdej kategorii wynik. Gdy dwa najlepsze wyniki są bliskie, trudniej wskazać jedną odpowiedź. Takie wpisy skierowano do kontroli w pierwszej kolejności. Kolejność ustalono przed porównaniem odpowiedzi z raportami.
-
-Przy limicie 20% z 12 324 wpisów można sprawdzić 2 464. We wszystkich wariantach oceniano te same wskazania SVM. W [czwartym notatniku](04_test.ipynb) odtworzono też oba przykłady z początku opisu. `ALEANNA INC` zajęła 113. miejsce, a `FIGMA INC` zajęła 543. miejsce. Oba wpisy trafiłyby do kontroli, choć tylko w jednym wystąpiła rozbieżność.
+W [czwartym notatniku](04_test.ipynb) porównano trzy sposoby wyboru pozycji do sprawdzenia. Założono, że można skontrolować najwyżej 20% z 12 324 wpisów. Po zaokrągleniu w dół daje to 2 464 miejsca. Kolejność zależy od samych wyników modelu. Różnica 0,078 punktu dla ALEANNA INC nie oznacza 7,8% ryzyka błędu.
 
 | Które wpisy wybrano? | Ile z 794 rozbieżności trafiło do kontroli? |
 |---|---:|
@@ -118,11 +130,13 @@ Przy limicie 20% z 12 324 wpisów można sprawdzić 2 464. We wszystkich wariant
 
 W dwóch pierwszych wariantach podano zaokrąglone wartości oczekiwane. W trzecim wybrano **71,5% wszystkich rozbieżności** (568 z 794). Wśród samych sprawdzonych wpisów rozbieżności stanowiły **23,1%** (568 z 2 464).
 
-**Rekomendacja.** W pilotażu warto powierzyć modelowi ustalanie kolejności, a analitykowi potwierdzanie kategorii w niezależnym źródle. Poza wybraną grupą pozostało 226 rozbieżności. Dlatego warto sprawdzać także losową próbę pozostałych wpisów i mierzyć czas pracy. W badaniu nie mierzono oszczędności.
+**Rekomendacja.** Warto sprawdzić w pilotażu, ile spraw pozostaje po dopasowaniu po kodzie. Dla tej grupy należy porównać obecną procedurę z podpowiedziami modelu przy tym samym czasie pracy. Analityk potwierdza kategorię w niezależnym źródle. Miarą korzyści będzie czas na wpis i liczba potwierdzonych pomyłek.
+
+**Ograniczenia.** Poza kolejką pozostało 226 rozbieżności. Dlatego warto losowo sprawdzać także dalsze pozycje. Wykluczono kody o sprzecznych kategoriach. Pozycje bez nazwy lub spoza trzech badanych grup wymagają osobnej obsługi. Nie mierzono oszczędności czasu ani kosztów.
 
 ## Uruchomienie
 
-Aby przejrzeć obliczenia bez instalowania Pythona, proszę pobrać i rozpakować **projekt.zip**, a następnie otworzyć **analiza.html** w przeglądarce. Plik działa bez internetu.
+Aby przejrzeć obliczenia bez instalowania Pythona, proszę pobrać i rozpakować **projekt.zip**, a następnie otworzyć **analiza.html** w przeglądarce. Plik działa bez internetu. Na początku można samodzielnie porównać propozycje modelu z zapisami funduszy.
 
 1. [Analiza eksploracyjna danych](01_eda.ipynb) obejmuje jakość danych, liczebność klas i powtarzalność nazw.
 2. [Podział danych](02_split.ipynb) wyjaśnia ryzyko zapamiętania nazw i sposób sprawdzenia rozłączności prób.
@@ -141,7 +155,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pytest -q
 ~~~
 
-W systemach macOS i Linux ścieżka do interpretera to `.venv/bin/python`. Skrypt [experiment.py](experiment.py) zapisuje [tabele wynikowe](results). Dodatkowe skrypty można uruchomić tym samym interpreterem.
+W systemach macOS i Linux ścieżka do interpretera to `.venv/bin/python`. Skrypt [experiment.py](experiment.py) zapisuje [tabele wynikowe](results). Do odtworzenia całego pakietu po obliczeniach służą kolejno `build_notebooks.py`, `build_pdf.py` i `package.py`. Wszystkie trzy skrypty korzystają z tego samego interpretera.
 
 | Plik | Przeznaczenie |
 |---|---|

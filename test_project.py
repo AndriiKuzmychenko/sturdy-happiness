@@ -95,3 +95,26 @@ def test_reconcile_published_tables(label, n):
     np.testing.assert_allclose(q.wykryte + q.poza_kolejka, errors)
     np.testing.assert_allclose(q.udzial_wykrytych, q.wykryte / errors)
     assert q.wykryte.iloc[0] == pytest.approx((n // 5) * errors / n)
+
+
+def test_missing_category_needs_a_usable_description():
+    with duckdb.connect() as db:
+        db.execute("""CREATE TEMP TABLE raw(issuer_cusip VARCHAR, issuer_title VARCHAR, asset_cat VARCHAR);
+            INSERT INTO raw VALUES ('000001AA1', NULL, NULL), ('000002AA2', 'Unknown', ''),
+                ('000003AA3','ABC plc',NULL), ('000004AA4',NULL,'DBT')""")
+        _, audit = prepare_period(db, 2024)
+        assert audit['brak_kategorii'] == 3
+        assert audit['brak_kategorii_z_opisem'] == 1
+        assert audit['brak_nazwy'] == 2
+
+
+def test_review_order_ignores_reported_categories():
+    from experiment import review_examples
+    part = pd.DataFrame({'title': ['XYZ', 'FIGMA INC', 'ALEANNA INC'],
+                         'category': ['EC', 'DBT', 'ABS-MBS']})
+    pred = pd.DataFrame({'SVM': ['EC', 'EC', 'DBT']})
+    gap = np.array([0.1, 0.4, 0.2])
+    a = review_examples(part, pred, gap)
+    b = review_examples(part.assign(category='DBT'), pred, gap)
+    pd.testing.assert_frame_equal(a.drop(columns='category'), b.drop(columns='category'))
+    assert a['rank'].tolist() == [2, 3]

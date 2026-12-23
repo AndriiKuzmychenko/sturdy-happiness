@@ -172,6 +172,15 @@ def export(results):
         table.to_csv(folder / (name + '.csv'), float_format='%.10f', lineterminator='\n')
 
 
+def review_examples(part, predictions, margin):
+    """Przykłady z testu wybieramy dopiero po ustaleniu pozycji wszystkich wpisów."""
+    rank = review_order(margin).argsort() + 1
+    frame = pd.DataFrame({'title': part.title, 'model': predictions.SVM,
+                          'gap': margin, 'rank': rank, 'category': part.category})
+    names = ['ALEANNA INC', 'FIGMA INC', 'FANNIE MAE POOL FN DD1888']
+    return frame[frame.title.isin(names)].sort_values('rank')
+
+
 def run():
     data = read_sample('sample.csv.gz')
     train, valid, test = split(data)
@@ -180,11 +189,14 @@ def run():
     fitted = fit(train)
     results = {}
     for key, part in [('walidacja', valid), ('test_2024', test), ('test_2025', external)]:
-        results[key], _, _ = evaluate(part, fitted)
+        results[key], predictions, margin = evaluate(part, fitted)
+        if key == 'test_2025':
+            examples = review_examples(part, predictions, margin)
         print(key, len(part))
         print(results[key]['metrics'].round(4))
         print(results[key]['review'].round(2))
     export(results)
+    examples.to_csv(ROOT / 'results/examples.csv', index=False, float_format='%.8f', lineterminator='\n')
 
 
 if __name__ == '__main__':

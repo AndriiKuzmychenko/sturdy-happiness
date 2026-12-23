@@ -77,6 +77,9 @@ def prepare_period(db, year):
     counts = {"rok": year}
     for key, query in [
         ("pozycje", "normalized"), ("brak_nazwy", "normalized WHERE title IS NULL OR title = ''"),
+        ("brak_kategorii", "normalized WHERE coalesce(trim(y), '') = ''"),
+        ("brak_kategorii_z_opisem", """normalized WHERE coalesce(trim(y), '') = ''
+            AND length(title) >= 3 AND title NOT IN ('NONE','UNKNOWN','NOT AVAILABLE')"""),
         ("format_CUSIP", "clean"), ("kody", "labels"), ("konflikty", "labels WHERE n > 1"),
         ("kwalifikacja", "eligible"), ("próba", "selected"),
     ]:

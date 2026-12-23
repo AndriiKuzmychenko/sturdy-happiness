@@ -1,3 +1,3 @@
-rok,pozycje,brak_nazwy,format_CUSIP,kody,konflikty,kwalifikacja,próba
-2024,5080041,440,3128698,357207,22153,309990,75574
-2025,5105506,8,3251330,369336,22620,320550,12324
+rok,pozycje,brak_nazwy,brak_kategorii,brak_kategorii_z_opisem,format_CUSIP,kody,konflikty,kwalifikacja,próba
+2024,5080041,440,440,0,3128698,357207,22153,309990,75574
+2025,5105506,8,8,0,3251330,369336,22620,320550,12324
