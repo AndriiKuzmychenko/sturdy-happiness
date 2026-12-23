@@ -23,8 +23,7 @@ pdf = Canvas(str(base / 'prezentacja.pdf'), pagesize=(720, 540), invariant=True)
 pdf.setAuthor('Andrii Kuzmychenko')
 pdf.setTitle('Klasyfikacja instrumentów finansowych na podstawie nazw')
 source = 'https://www.sec.gov/files/nport_readme.pdf#page=18'
-mirror = ('https://huggingface.co/datasets/trader298/sec-nport/tree/'
-          'a9ace4083d364415e6e558c3514d9e6aa3519519/FUND_REPORTED_HOLDING')
+archives = 'https://www.sec.gov/data-research/sec-markets-data/form-n-port-data-sets'
 definitions = 'https://scikit-learn.org/stable/modules/model_evaluation.html#classification-metrics'
 sample = read_sample('sample.csv.gz')
 train, valid, test = split(sample)
@@ -180,9 +179,11 @@ pdf.showPage()
 
 # 3. Pola i źródło danych.
 page('Dane z raportów', 'Jak z wielu zapisów powstaje jeden wiersz?')
-para(L, 175, 'Wykorzystano publiczną kopię danych z formularzy N-PORT. Fundusze wykazują w nich swoje inwestycje, a amerykański urząd nadzorujący rynek papierów wartościowych (SEC) publikuje te dane.', lines=3)
+para(L, 175, 'Fundusze wykazują inwestycje w formularzach N-PORT. Amerykański urząd nadzorujący rynek papierów wartościowych (SEC) publikuje te dane. Z dwóch archiwów odczytano 10 185 547 pozycji.', lines=3)
 link(L, 256, 'Opis pól w formularzu', source)
-link(298, 256, 'Kopia danych użyta w badaniu', mirror)
+link(260, 256, 'Archiwa SEC z danymi N-PORT', archives)
+link(525, 256, 'Wszystkie notatniki',
+     'https://github.com/AndriiKuzmychenko/sturdy-happiness/blob/main/Notatniki.md')
 table(['Pole w raporcie', 'Przykład', 'Rola w badaniu'],
       [['ISSUER_CUSIP', '316841105', 'Kod do łączenia wpisów o tej emisji'],
        ['ISSUER_TITLE', 'Figma Inc', 'Nazwa przekazana modelowi'],

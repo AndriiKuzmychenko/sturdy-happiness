@@ -6,7 +6,9 @@ Po zakończeniu kwartału analityk uzupełnia listę inwestycji funduszu. Gdy ko
 
 W projekcie model proponuje jedną z trzech kategorii i ustala kolejność ręcznej kontroli. **Przy limicie 2 464 kontroli w wybranej grupie znalazło się 568 rozbieżności z raportami funduszy. Przy losowaniu oczekiwano około 159.** Oba warianty dotyczą tych samych prognoz.
 
-[Raport PDF](prezentacja.pdf) · [Kod i dane w ZIP](https://github.com/AndriiKuzmychenko/sturdy-happiness/raw/refs/heads/main/projekt.zip) · [Pola w plikach](#pola-w-plikach) · [Słownik skrótów](#słownik-skrótów) · [Wyniki](#wyniki) · [Uruchomienie](#uruchomienie)
+**[Otwórz wszystkie cztery notatniki na jednej stronie](Notatniki.md)** · [Raport PDF](prezentacja.pdf) · [Kod i dane w ZIP](https://github.com/AndriiKuzmychenko/sturdy-happiness/raw/refs/heads/main/projekt.zip)
+
+[Pola w plikach](#pola-w-plikach) · [Słownik skrótów](#słownik-skrótów) · [Wyniki](#wyniki) · [Uruchomienie](#uruchomienie)
 
 Andrii Kuzmychenko · Uniwersytet Ekonomiczny w Poznaniu · Podstawy sztucznej inteligencji
 
@@ -136,7 +138,9 @@ W dwóch pierwszych wariantach podano zaokrąglone wartości oczekiwane. W trzec
 
 ## Uruchomienie
 
-Aby przejrzeć obliczenia bez instalowania Pythona, proszę pobrać i rozpakować **projekt.zip**, a następnie otworzyć **analiza.html** w przeglądarce. Plik działa bez internetu. Na początku można samodzielnie porównać propozycje modelu z zapisami funduszy.
+**W przeglądarce** można otworzyć [wszystkie notatniki z wynikami i wykresami](Notatniki.md) lub wybrać pojedynczy plik Jupyter poniżej. Kod każdej komórki można rozwinąć na wspólnej stronie.
+
+**Bez internetu** proszę rozpakować `projekt.zip` i otworzyć `analiza.html`. Na początku strony można wybrać jeden z czterech notatników, przejrzeć całą analizę albo porównać trzy propozycje modelu z zapisami funduszy. Do czytania wystarczy przeglądarka.
 
 1. [Analiza eksploracyjna danych](01_eda.ipynb) obejmuje jakość danych, liczebność klas i powtarzalność nazw.
 2. [Podział danych](02_split.ipynb) wyjaśnia ryzyko zapamiętania nazw i sposób sprawdzenia rozłączności prób.
@@ -161,8 +165,8 @@ W systemach macOS i Linux ścieżka do interpretera to `.venv/bin/python`. Skryp
 |---|---|
 | `build_notebooks.py` | Wykonanie czterech notatników w osobnych jądrach Pythona i zapis wyników |
 | `build_pdf.py` | Odtworzenie prezentacji dla dołączonych danych w układzie szablonu UEP |
-| `package.py` | Przygotowanie dokumentu HTML oraz archiwum ZIP |
-| `prepare.py` | Opcjonalne pobranie pełnych tabel i sprawdzenie zgodności próbek |
+| `package.py` | Odtworzenie strony z notatnikami, wykresów oraz plików HTML w ZIP |
+| `prepare.py` | Opcjonalne odtworzenie i sprawdzenie próbek z archiwów SEC |
 
 </details>
 
@@ -170,9 +174,25 @@ W systemach macOS i Linux ścieżka do interpretera to `.venv/bin/python`. Skryp
 
 Dane pochodzą z [SEC Form N-PORT Data Sets](https://www.sec.gov/data-research/sec-markets-data/form-n-port-data-sets). Opis tabeli `FUND_REPORTED_HOLDING` podano w punkcie 5.10 [dokumentacji SEC](https://www.sec.gov/files/nport_readme.pdf). Kwartał określa wydanie danych. Daty wyceny poszczególnych pozycji mogą się różnić.
 
-Po błędzie HTTP 403 przy próbie pobrania archiwum SEC wykorzystano [publiczną kopię Parquet](https://huggingface.co/datasets/trader298/sec-nport/tree/a9ace4083d364415e6e558c3514d9e6aa3519519/FUND_REPORTED_HOLDING). [Opis konwersji](https://github.com/ak2k/sec-nport) oraz sumy SHA-256 pozwalają zidentyfikować użyte pliki. Potwierdzono zgodność z metadanymi kopii. Nie porównano jej rekord po rekordzie z archiwami SEC.
+Z tabeli `FUND_REPORTED_HOLDING.tsv` w obu archiwach odczytano łącznie **10 185 547 pozycji**. Zapis kolejnych etapów selekcji zawiera [tabela audytu](results/audit.csv).
 
-Skrypt [prepare.py](prepare.py) pobiera łącznie około 427 MB, sprawdza sumy kontrolne i odtwarza obie próby. Jeżeli pliki próbek już istnieją, porównuje ich treść z odtworzonymi danymi. Liczebności na poszczególnych etapach zapisano w [tabeli audytu](results/audit.csv).
+| Archiwum SEC | Pozycje w raportach | Instrumenty w pliku projektu | Plik |
+|---|---:|---:|---|
+| `2024q4_nport.zip` | 5 080 041 | 75 574 | `sample.csv.gz` |
+| `2025q4_nport.zip` | 5 105 506 | 12 324 | `external.csv.gz` |
+
+<details>
+<summary>Jak odtworzyć próbki z archiwów SEC?</summary>
+
+Do analizy wystarczą dwie próbki dołączone do projektu. Aby sprawdzić ich pochodzenie, proszę pobrać ze [strony SEC](https://www.sec.gov/data-research/sec-markets-data/form-n-port-data-sets) wydania **2024 Q4** i **2025 Q4**, umieścić oba pliki ZIP bez rozpakowywania w katalogu `data/sec` i wykonać poniższe polecenie po instalacji bibliotek.
+
+~~~powershell
+.\.venv\Scripts\python.exe prepare.py
+~~~
+
+Jeśli archiwa znajdują się w innym katalogu, można podać jego ścieżkę jako argument `--archives "ścieżka do katalogu"`. Skrypt [prepare.py](prepare.py) sprawdza sumy kontrolne SHA-256, odczytuje potrzebne kolumny jako tekst i porównuje każdy wiersz z dołączonymi próbkami. Jeśli pliki próbek nie istnieją, tworzy je od początku.
+
+</details>
 
 [Opis identyfikatora CUSIP](https://www.cusip.com/identifiers.html?section=CUSIP) · [Kody kategorii](https://sec-api.io/docs/n-port-data-api) · [Plan zapisany przed testem](https://github.com/AndriiKuzmychenko/sturdy-happiness/blob/9e9d059e908ddeb164afed45220bbe38dfa6ac41/PROTOKOL.md)
 

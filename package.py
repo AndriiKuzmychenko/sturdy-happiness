@@ -1,4 +1,5 @@
-"""Przygotowanie wersji HTML i archiwum ZIP do złożenia na platformie Moodle."""
+"""Strona GitHub i pakiet offline z tych samych wykonanych notatników."""
+import base64
 import csv
 from html import escape
 from pathlib import Path
@@ -17,15 +18,46 @@ FILES = NOTEBOOKS + [
     'results/examples.csv', 'results/matrix.csv', 'results/by_class.csv', 'results/review.csv',
 ]
 
-HEADER = """<!doctype html>
+HEAD = """<!doctype html>
 <html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Klasyfikacja instrumentów finansowych na podstawie nazw</title>
 <style>
 *{box-sizing:border-box} html{border-top:6px solid #185738}
-body{max-width:925px;margin:2.6rem auto;padding:0 5% 3rem;
+body{max-width:850px;margin:2rem auto;padding:0 clamp(16px,4vw,36px) 3rem;
 font:17px/1.63 system-ui,sans-serif;color:#202e27;overflow-wrap:anywhere}
 h1,h2{line-height:1.2;color:#123e2c;letter-spacing:-.02em}
-h1{margin-top:2rem;font-size:clamp(1.7rem,4vw,2.25rem)}
+h1{font:700 clamp(1.72rem,4.6vw,2.5rem)/1.14 Georgia,serif;letter-spacing:-.02em;
+text-wrap:balance;margin:1.55rem 0 .65rem}
+h2,h3{text-wrap:balance}
+:focus-visible{outline:3px solid #22735a;outline-offset:4px}
+::selection{background:#c9ebd9;color:#123e2c}
+a:hover,summary:hover{color:#07301e;text-decoration-thickness:2px}
+html{scrollbar-color:#819f8a #eff4f1;scroll-padding-top:12px}
+a{font-weight:550}
+table,pre{font-variant-numeric:tabular-nums}
+.toc{padding-left:0;list-style-position:inside;margin:1.35rem 0 1.7rem}
+.toc li{border-bottom:1px solid #bbcec1;margin:0;padding:.58rem 0}
+.toc li::marker{font-variant-numeric:tabular-nums;color:#446253}
+.toc .single{float:right;font-size:.94rem}
+.links{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.97rem}
+.links a{padding:.35rem 0}
+section .links{margin-bottom:1.5rem}
+section details{margin-top:1.5rem}
+section summary{padding:.36rem 0}
+section pre{margin:.5rem 0 1rem;border-radius:4px;scrollbar-color:#819f8a #eff4f1}
+section details pre{background:#173c30;color:#f3fff8}
+.output{overflow-x:auto;margin:1rem 0 1.5rem}
+.output table{width:max-content;min-width:100%;max-width:100%;overflow-wrap:normal}
+.output td,.output th{text-align:right}
+.output th:first-child{text-align:left}
+.output tbody th{color:#123e2c;background:#e6f0ea}
+.output td{white-space:nowrap}
+@media(max-width:570px){
+ .toc .single{float:none;display:block;margin-left:1.3rem;padding:.27rem 0}
+ .toc li{padding:.42rem 0}
+ .links{gap:4px 18px}
+ body{font-size:16px;margin-top:1rem}
+}
 h2{margin-top:2.2rem;font-size:1.35rem}
 a,summary{color:#125938;text-underline-offset:.19em}
 nav,li{margin-block:.5em}summary{cursor:pointer;font-weight:600}
@@ -50,7 +82,9 @@ header td code{white-space:nowrap}
  header details:first-of-type td:nth-child(3)::before{content:"W pliku projektu  "}
  header details:last-of-type td:first-child{width:7rem}
 }
-@media print{section{break-before:page}pre{white-space:pre-wrap} details{display:none}}
+@media print{section+section{break-before:page}pre{white-space:pre-wrap}
+ .links,nav,header details,details:not([open]){display:none}
+ .output table{width:100%}.output th,.output td{font-size:9pt;padding:3pt}}
 article{margin:2rem 0;border-block:1px solid #bbcec1;padding:0 0 1.3rem}
 article h2{margin-top:1.3rem}
 article details{border-top:1px solid #d5e0d9;padding:.72rem 0}
@@ -59,11 +93,13 @@ article summary small{display:block;color:#446253;font-weight:400;margin-left:1r
 article details p{margin:.5rem 1rem 0}article details[open]{background:#f2f7f3}
 @media print{article{display:none}}
 </style>
-<body><header><h1>Klasyfikacja instrumentów finansowych na podstawie nazw</h1>
+<body>
+"""
+
+INTRO = """<header><h1>Klasyfikacja instrumentów finansowych na podstawie nazw</h1>
 <p>Andrii Kuzmychenko, Podstawy sztucznej inteligencji, UEP</p>
-<p><strong>Które propozycje modelu analityk powinien sprawdzić najpierw?</strong> Jeśli kod pozwala odnaleźć kategorię w wiarygodnej kartotece, wystarczy ją pobrać. W badaniu zasymulowano sytuację, w której pozostała tylko nazwa.</p>
-<p>Ukryto znane odpowiedzi funduszy. Model zaproponował kategorię dla każdego wpisu i ustalił kolejność kontroli. Pierwszeństwo miały nazwy, przy których dwie najwyższe oceny były zbliżone.</p>
-<p>Wyniki i wykresy można przeglądać bez połączenia z internetem. Aby sprawdzić sposób wykonania obliczeń, proszę rozwinąć odpowiednią sekcję „Kod”.</p>
+<p>Co sprawdzić najpierw, gdy po kodzie nie udało się ustalić kategorii inwestycji? Model dostał samą nazwę. Przy kontroli jednej piątej wpisów w kolejce znalazło się 568 z 794 rozbieżności z raportami funduszy.</p>
+<p>Na tej stronie zebrano wszystkie cztery notatniki. Każdy można też otworzyć osobno z widocznym kodem. Obie wersje działają bez internetu.</p>
 """
 
 # Opisy w kolejności wykresów w notatnikach.
@@ -108,44 +144,98 @@ def demonstration():
     return ''.join(out)
 
 
-def offline():
-    labels = ['Analiza eksploracyjna danych', 'Podział prób', 'Walidacja', 'Wyniki i kolejność kontroli']
-    out = [HEADER, *guide(), '<nav><ol>'] + [f'<li><a href="#n{i}">{s}</a></li>' for i, s in enumerate(labels, 1)]
-    out.append('</ol></nav></header>')
-    out.append(demonstration())
-    captions = iter(CAPTIONS)
-    for n, file in enumerate(NOTEBOOKS, 1):
-        book = nbformat.read(ROOT / file, as_version=4)
-        nbformat.validate(book)
-        out.append(f'<section id="n{n}">')
-        for cell in book.cells:
-            if cell.cell_type == 'markdown':
-                out.append(mistune.html(cell.source))
-                continue
-            if cell.execution_count is None:
-                raise ValueError(f'Brak wyników w pliku {file}. Proszę najpierw uruchomić build_notebooks.py.')
-            out.append('<details><summary>Kod</summary><pre>' + escape(cell.source) + '</pre></details>')
-            for obj in cell.outputs:
-                if obj.output_type == 'error':
-                    raise ValueError(f'Błąd w {file}')
-                data = obj.get('data', {})
-                if 'image/png' in data:
-                    out.append(f'<img alt="{next(captions)}" src="data:image/png;base64,{data["image/png"]}">')
-                else:
-                    content = obj.get('text', data.get('text/plain', ''))
-                    out.append('<pre>' + escape(content) + '</pre>')
-        out.append('</section>')
-    if list(captions):
+LABELS = ['Analiza danych', 'Podział danych', 'Porównanie metod', 'Wyniki i kolejność kontroli']
+PAGES = [Path(file).stem + '.html' for file in NOTEBOOKS]
+
+
+def render_book(file, pictures):
+    """Wspólna treść komórek dla widoku GitHub i przeglądarki offline."""
+    book = nbformat.read(ROOT / file, as_version=4)
+    nbformat.validate(book)
+    html, md = [], []
+    for cell in book.cells:
+        if cell.cell_type == 'markdown':
+            html.append(mistune.html(cell.source))
+            md.append(cell.source)
+            continue
+        if cell.cell_type != 'code' or cell.execution_count is None:
+            raise ValueError(f'Proszę sprawdzić wykonanie komórek w pliku {file}.')
+        title = f'Kod w Pythonie ({cell.execution_count})'
+        start = f'<details><summary>{title}</summary>'
+        html.append(f'{start}<pre><code>{escape(cell.source)}</code></pre></details>')
+        md.append(f'{start}\n\n~~~python\n{cell.source}\n~~~\n\n</details>')
+        for obj in cell.outputs:
+            if obj.output_type == 'error':
+                raise ValueError(f'Błąd w {file}')
+            data = obj.get('data', {})
+            if 'image/png' in data:
+                alt = CAPTIONS[len(pictures)]
+                path = f'results/wykres-{len(pictures)+1}.png'
+                pictures[path] = base64.b64decode(data['image/png'])
+                html.append(f'<img alt="{alt}" src="data:image/png;base64,{data["image/png"]}">')
+                md.append(f'![{alt}]({path})')
+            elif '<table' in data.get('text/html', ''):
+                # Zachowujemy tabelę pandas, bez otaczających ją stylów z Jupytera.
+                source = data['text/html']
+                table = source[source.index('<table'):source.index('</table>')+8]
+                table = table.replace(' border="1"', '').replace(' style="text-align: right;"', '')
+                html.append(f'<div class="output" tabindex="0">{table}</div>')
+                md.append(table)
+            else:
+                value = obj.get('text', data.get('text/plain', '')).rstrip()
+                if value:
+                    html.append('<pre>' + escape(value) + '</pre>')
+                    md.append('~~~text\n' + value + '\n~~~')
+    return '\n'.join(html), '\n\n'.join(md)
+
+
+def pages():
+    """Jeden opis na GitHubie, pełna analiza offline i cztery osobne strony."""
+    pictures, files = {}, {}
+    md = ['# Cztery notatniki projektu', '[Opis projektu](README.md) · [Raport PDF](prezentacja.pdf)',
+          'Poniżej zebrano wszystkie obliczenia i wyniki. Kod można rozwinąć przy każdej komórce. '
+          'W ostatniej kolumnie można otworzyć wybrany plik Jupyter osobno.',
+          '| Etap | Pytanie | Osobny notatnik |\n|---|---|---|']
+    questions = ['Jak powstaje jeden wpis na instrument?', 'Jak uniknąć zapamiętywania nazw?',
+                 'Która metoda wygrywa na walidacji?', 'Co warto sprawdzić w pierwszej kolejności?']
+    out = [HEAD, INTRO, '<nav id="spis" aria-label="Notatniki"><ol class="toc">']
+    for i, label in enumerate(LABELS):
+        md[-1] += f'\n| [{i+1}. {label}](#n{i+1}) | {questions[i]} | [{NOTEBOOKS[i]}]({NOTEBOOKS[i]}) |'
+        out.append(f'<li><a href="#n{i+1}">{label}</a> '
+                   f'<a class="single" href="{PAGES[i]}" aria-label="Otwórz osobno. {label}">Otwórz osobno</a></li>')
+    out.extend(['</ol></nav>', *guide(), '</header>', demonstration()])
+    for i, file in enumerate(NOTEBOOKS):
+        html, markdown = render_book(file, pictures)
+        md.extend([f'<a name="n{i+1}"></a>', markdown, '[Wróć do spisu](#cztery-notatniki-projektu)'])
+        out.append(f'<section id="n{i+1}">{html}<div class="links"><a href="#spis">Spis notatników</a>'
+                   f'<a href="{PAGES[i]}">Otwórz osobno z kodem</a></div></section>')
+        title = escape(LABELS[i])
+        head = HEAD.replace('<title>', f'<title>{i+1}. {title} | ')
+        back = '<a href="analiza.html#spis">Wszystkie notatniki</a>'
+        more = (f'<a href="{PAGES[i+1]}">Dalej · {LABELS[i+1]}</a>' if i+1 < len(PAGES)
+                else '<a href="prezentacja.pdf">Raport PDF</a>')
+        links = f'<nav class="links">{back}{more}</nav>'
+        expanded = html.replace('<details>', '<details open>')
+        files[PAGES[i]] = (head + links + '<section>' + expanded + '</section>' + links +
+                           '</body></html>').encode()
+    if len(pictures) != len(CAPTIONS):
         raise ValueError('Brak wymaganych wykresów')
-    return '\n'.join(out + ['</body></html>']).encode('utf-8')
+    files['analiza.html'] = '\n'.join(out + ['</body></html>']).encode()
+    lines = '\n\n'.join(md).splitlines()
+    files['Notatniki.md'] = ('\n'.join(line.rstrip() for line in lines) + '\n').encode()
+    files.update(pictures)
+    return files
 
 
 def package():
-    html = offline()
+    generated = pages()
+    for name, body in generated.items():
+        if not name.endswith('.html'):
+            (ROOT / name).write_bytes(body)
     path = ROOT / 'projekt.zip'
     with ZipFile(path, 'w') as archive:
-        for name in FILES + ['analiza.html']:
-            contents = html if name == 'analiza.html' else (ROOT / name).read_bytes()
+        for name in FILES + list(generated):
+            contents = generated[name] if name in generated else (ROOT / name).read_bytes()
             if name.endswith(('.md', '.py', '.ipynb', '.csv', '.txt')):
                 contents = contents.replace(b'\r\n', b'\n')
             archive.writestr(ZipInfo(name), contents, compress_type=ZIP_DEFLATED)
