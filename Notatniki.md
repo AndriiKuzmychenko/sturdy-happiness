@@ -19,7 +19,7 @@ Poniżej zebrano wszystkie obliczenia i wyniki. Kod można rozwinąć przy każd
 
 **Jak to sprawdzono?** Wzięto rekordy, dla których znano odpowiedź funduszu. Podczas testu ukryto ją przed modelem. Po ustaleniu kolejności porównano wskazania z raportami. Rozbieżność oznacza dwie różne odpowiedzi. Potwierdzenie błędu wymaga niezależnego źródła.
 
-Dane pochodzą z formularzy [N-PORT](https://www.sec.gov/data-research/sec-markets-data/form-n-port-data-sets). Fundusze opisują w nich skład portfela. Informacje publikuje amerykański urząd nadzorujący rynek papierów wartościowych (SEC). [Dokumentacja w punkcie 5.10](https://www.sec.gov/files/nport_readme.pdf#page=18) opisuje pola źródłowe. W obu archiwach SEC z IV kwartału 2024 i 2025 r. wykorzystano tabelę `FUND_REPORTED_HOLDING.tsv`. Przykładowy wpis opisano w [README](README.md).
+Dane pochodzą z formularzy [N-PORT](https://www.sec.gov/data-research/sec-markets-data/form-n-port-data-sets). Fundusze opisują w nich skład portfela. Informacje publikuje amerykański urząd nadzorujący rynek papierów wartościowych (SEC). [Dokumentacja w punkcie 5.10](https://www.sec.gov/files/nport_readme.pdf#page=18) opisuje pola źródłowe. Z archiwów SEC za IV kwartał 2024 r. i IV kwartał 2025 r. odczytano tabelę `FUND_REPORTED_HOLDING.tsv`. Przykładowy wpis opisano w [README](README.md).
 
 ## Co oznaczają trzy kolumny?
 
@@ -89,7 +89,7 @@ Udział kodów z konfliktem: 6.20%
 
 **Dlaczego symulacja?** W 2024 r. kategorii brakowało w 440 wierszach, a w 2025 r. w ośmiu. W żadnym z nich nie było użytecznego opisu. Model oparty na nazwie nie miałby z czego skorzystać. W badaniu można ocenić odtwarzanie znanych kategorii. Skuteczność przy rzeczywistych brakach w systemie firmy pozostaje do sprawdzenia.
 
-W przypadku kodu o kilku różnych kategoriach nie da się ustalić jednej odpowiedzi na podstawie samych raportów. Dlatego wyłączono 22 153 takie kody. Oznacza to, że wyniki mogą być zbyt optymistyczne dla kartoteki zawierającej nierozwiązane konflikty.
+W przypadku kodu o kilku różnych kategoriach nie da się ustalić jednej odpowiedzi na podstawie samych raportów. Z tego powodu wyłączono 22 153 kody z wydania z 2024 r. i 22 620 z wydania z 2025 r. Oznacza to, że wyniki mogą być zbyt optymistyczne dla kartoteki zawierającej nierozwiązane konflikty.
 
 Weryfikacja CUSIP dotyczy układu znaków, bez sprawdzania cyfry kontrolnej.
 
@@ -652,7 +652,7 @@ Do oceny końcowej wybrano liniową maszynę wektorów nośnych (SVM) na podstaw
 ~~~python
 import pandas as pd
 import numpy as np
-from experiment import (read_sample, split, check_disjoint, fit, evaluate, export, review_order)
+from experiment import (read_sample, split, check_disjoint, fit, evaluate, review_order)
 
 data = read_sample('sample.csv.gz')
 train, valid, test = split(data)
@@ -715,7 +715,7 @@ próba                      75574    12324
   </tbody>
 </table>
 
-W wydaniu z IV kwartału 2025 r. po wstępnej kwalifikacji pozostało 320 550 kodów. Warunek nowej nazwy i nowego prefiksu spełniły 12 324 kody. Wyniki dotyczą tej szczególnej grupy. Przy porównywaniu okresów znaczenie mają również różnice w składzie klas i częstości powtórzeń nazw.
+W wydaniu z IV kwartału 2025 r. po wstępnej kwalifikacji pozostało 320 550 kodów. Warunek nowej nazwy i nowego prefiksu spełniły 12 324 kody (3,8%). Wyniki testu dotyczą tylko tej grupy. Przy porównywaniu okresów znaczenie mają również różnice w składzie klas i częstości powtórzeń nazw.
 
 <details><summary>Kod w Pythonie (2)</summary>
 
@@ -726,7 +726,6 @@ for key, part in parts.items():
     results[key], predictions, margin = evaluate(part, fitted)
     if key == 'test_2025':
         pred25, gap25 = predictions, margin
-export(results)
 comparison = pd.DataFrame({key:r['metrics'].macro_f1 for key,r in results.items()})
 comparison.round(4)
 ~~~
@@ -1084,6 +1083,6 @@ Przy 2 464 kontrolach wybór najmniejszych różnic wyników SVM objął 568 z 7
 
 **Decyzja biznesowa.** Wynik uzasadnia pilotaż. Najpierw warto ustalić, ile spraw pozostaje po dopasowaniu po kodzie. Wśród nich należy porównać obecną procedurę z podpowiedziami modelu przy tym samym czasie pracy. Kategorie powinien potwierdzić analityk na podstawie niezależnej dokumentacji. Warto mierzyć czas na wpis i liczbę potwierdzonych pomyłek.
 
-**Ograniczenia.** Poza kolejką pozostało 226 rozbieżności, dlatego część dalszych wpisów również warto sprawdzać losowo. Model zawsze wybiera jedną z trzech kategorii. Pozycje spoza tego zakresu lub bez opisu wymagają osobnej procedury. Nie mierzono oszczędności czasu ani kosztów.
+**Ograniczenia.** Poza kolejką pozostało 226 rozbieżności, dlatego warto losowo sprawdzać również dalsze wpisy. W badaniu wybrano trzy kategorie na podstawie raportów. Model zawsze wskaże jedną z nich, nawet dla innego rodzaju inwestycji. W praktyce przed użyciem modelu trzeba zatem ustalić, które wpisy z nazwą należą do badanego zakresu. Nie mierzono oszczędności czasu ani kosztów.
 
 [Wróć do spisu](#cztery-notatniki-projektu)

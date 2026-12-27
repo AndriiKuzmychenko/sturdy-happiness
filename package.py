@@ -98,7 +98,7 @@ article details p{margin:.5rem 1rem 0}article details[open]{background:#f2f7f3}
 
 INTRO = """<header><h1>Klasyfikacja instrumentów finansowych na podstawie nazw</h1>
 <p>Andrii Kuzmychenko, Podstawy sztucznej inteligencji, UEP</p>
-<p>Co sprawdzić najpierw, gdy po kodzie nie udało się ustalić kategorii inwestycji? Model dostał samą nazwę. Przy kontroli jednej piątej wpisów w kolejce znalazło się 568 z 794 rozbieżności z raportami funduszy.</p>
+<p>Gdy po kodzie nie uda się ustalić rodzaju inwestycji, od których wpisów zacząć kontrolę? W symulacji model otrzymał same nazwy. Przy limicie 20% do kontroli trafiło 568 z 794 rozbieżności z raportami funduszy.</p>
 <p>Na tej stronie zebrano wszystkie cztery notatniki. Każdy można też otworzyć osobno z widocznym kodem. Obie wersje działają bez internetu.</p>
 """
 

@@ -4,9 +4,9 @@
 
 Po zakończeniu kwartału analityk uzupełnia listę inwestycji funduszu. Gdy kod instrumentu prowadzi do wiarygodnej kartoteki, wystarczy pobrać z niej kategorię. Co zrobić, jeśli dopasowanie po kodzie się nie udało, a dostępna jest tylko nazwa?
 
-W projekcie model proponuje jedną z trzech kategorii i ustala kolejność ręcznej kontroli. **Przy limicie 2 464 kontroli w wybranej grupie znalazło się 568 rozbieżności z raportami funduszy. Przy losowaniu oczekiwano około 159.** Oba warianty dotyczą tych samych prognoz.
+W symulacji model proponował jedną z trzech kategorii i ustawiał wpisy w kolejności do sprawdzenia. Analityk mógł skontrolować najwyżej 20% z 12 324 wpisów. **W pierwszych 2 464 pozycjach znalazło się 568 z 794 rozbieżności z raportami funduszy (71,5%).** Przy losowym wyborze tej samej liczby wpisów oczekiwano około 159 rozbieżności.
 
-**[Otwórz wszystkie cztery notatniki na jednej stronie](Notatniki.md)** · [Raport PDF](prezentacja.pdf) · [Kod i dane w ZIP](https://github.com/AndriiKuzmychenko/sturdy-happiness/raw/refs/heads/main/projekt.zip)
+**[Wszystkie cztery notatniki na jednej stronie](Notatniki.md)** · [Raport PDF](prezentacja.pdf) · [Kod i dane w ZIP](https://github.com/AndriiKuzmychenko/sturdy-happiness/raw/refs/heads/main/projekt.zip)
 
 [Pola w plikach](#pola-w-plikach) · [Słownik skrótów](#słownik-skrótów) · [Wyniki](#wyniki) · [Uruchomienie](#uruchomienie)
 
@@ -96,9 +96,11 @@ W każdym wydaniu pozostawiono po jednym wierszu na kod instrumentu. Pominięto 
 | Test wewnętrzny | IV kw. 2024 | 9 565 | Sprawdzenie wyboru na odłożonych danych z tego samego wydania |
 | Test zewnętrzny | IV kw. 2025 | 12 324 | Ocena na nowych nazwach i grupach instrumentów |
 
+**Których instrumentów dotyczy wynik?** W wydaniu z 2025 r. po wstępnym wyborze pozostało 320 550 instrumentów z użyteczną nazwą i jedną z trzech zgodnie raportowanych kategorii. Tylko 12 324 z nich (3,8%) spełniły oba warunki nowości względem wydania z 2024 r. W całej tabeli z 2024 r. nie wystąpiła wcześniej ani ich nazwa, ani grupa kodów.
+
 **Dlaczego nie wystarczyło losowanie wierszy?** W zbiorze uczącym na 48 351 instrumentów przypadało tylko 25 305 różnych nazw. Ten sam opis mógłby trafić do nauki i do testu. Model mógłby go wtedy zapamiętać.
 
-Z wydania z 2024 r. wybrano około jednej czwartej grup. Całe grupy przydzielono do jednej części danych, a z walidacji i testu usunięto 6 572 wpisy z powtarzającymi się między częściami nazwami. W teście z 2025 r. pominięto każdy instrument, którego grupę **lub** ujednoliconą nazwę znaleziono w pełnej tabeli z 2024 r. Takie kryterium nadal dopuszcza podobne nazwy i spółki powiązane kapitałowo.
+Z wydania z 2024 r. wybrano około jednej czwartej grup. Całe grupy przydzielono do jednej części danych, a z walidacji i testu usunięto 6 572 wpisy z powtarzającymi się między częściami nazwami. Różne grupy kodów i różne nazwy nadal mogą dotyczyć spółek powiązanych kapitałowo.
 
 ## Wyniki
 
@@ -132,9 +134,13 @@ W [czwartym notatniku](04_test.ipynb) porównano trzy sposoby wyboru pozycji do 
 
 W dwóch pierwszych wariantach podano zaokrąglone wartości oczekiwane. W trzecim wybrano **71,5% wszystkich rozbieżności** (568 z 794). Wśród samych sprawdzonych wpisów rozbieżności stanowiły **23,1%** (568 z 2 464).
 
-**Rekomendacja.** Warto sprawdzić w pilotażu, ile spraw pozostaje po dopasowaniu po kodzie. Dla tej grupy należy porównać obecną procedurę z podpowiedziami modelu przy tym samym czasie pracy. Analityk potwierdza kategorię w niezależnym źródle. Miarą korzyści będzie czas na wpis i liczba potwierdzonych pomyłek.
+## Jak sprawdzić przydatność modelu w pracy analityka?
 
-**Ograniczenia.** Poza kolejką pozostało 226 rozbieżności. Dlatego warto losowo sprawdzać także dalsze pozycje. Wykluczono kody o sprzecznych kategoriach. Pozycje bez nazwy lub spoza trzech badanych grup wymagają osobnej obsługi. Nie mierzono oszczędności czasu ani kosztów.
+1. **Ustalić zakres.** Do pilotażu warto wybrać zestawienie obejmujące tylko trzy badane rodzaje inwestycji. Jeśli po sprawdzeniu kodu nadal brakuje kategorii, do modelu trafia nazwa. Model zawsze wskaże jedną z trzech klas, nawet gdy instrument jest innego rodzaju.
+2. **Porównać pracę z modelem i bez niego.** Podobne przypadki należy losowo podzielić między obie procedury. Analityk potwierdza kategorię w niezależnym źródle, np. w dokumentacji emisji. Przy tym samym czasie pracy warto porównać liczbę poprawnie uzupełnionych wpisów i liczbę potwierdzonych pomyłek.
+3. **Powtórzyć ocenę w kolejnym kwartale.** Spadek jakości dla jednej z kategorii może być niewidoczny w łącznym wyniku. Dlatego oprócz Macro F1 warto śledzić precyzję i pełność każdej klasy oraz sprawdzać losową próbę wpisów spoza kolejki.
+
+**Ograniczenia.** Poza kolejką pozostało 226 rozbieżności. Kody o sprzecznych kategoriach oraz wpisy bez użytecznej nazwy wymagają osobnej obsługi. W badaniu nie mierzono oszczędności czasu ani kosztów.
 
 ## Uruchomienie
 

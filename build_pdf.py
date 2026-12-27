@@ -32,6 +32,7 @@ check_disjoint(sample, external)
 metrics = pd.read_csv(base / 'results/metrics.csv', index_col=[0, 1])
 cm = pd.read_csv(base / 'results/matrix.csv', index_col=[0, 1]).loc['test_2025']
 review = pd.read_csv(base / 'results/review.csv', index_col=[0, 1]).loc['test_2025']
+audit = pd.read_csv(base / 'results/audit.csv', index_col='rok')
 correct = int(cm.values.trace())
 errors = len(external) - correct
 limit = len(external) // 5
@@ -40,6 +41,10 @@ found = int(review.loc['Mała różnica SVM', 'wykryte'])
 # Liczby i przykłady w komentarzach dotyczą dołączonych danych.
 assert [len(x) for x in (train, valid, test, external)] == [48351, 11086, 9565, 12324]
 assert train.title.nunique() == 25305 and train.category.eq('EC').sum() == 3137
+assert audit.pozycje.sum() == 10185547 and audit.brak_kategorii_z_opisem.sum() == 0
+assert audit.loc[2025, 'kwalifikacja'] == 320550 and audit.loc[2025, 'próba'] == len(external)
+assert round(100 * len(external) / audit.loc[2025, 'kwalifikacja'], 1) == 3.8
+assert round(100 * found / limit, 1) == 23.1 and round(100 * found / errors, 1) == 71.5
 assert list(review.kontrole) == [limit] * 3 and found == 568
 assert (correct, errors, errors - found) == (11530, 794, 226)
 assert cm.loc['EC', 'EC'] == 1183 and cm.EC.sum() == 1416 and cm.loc['EC'].sum() == 1364
@@ -165,8 +170,8 @@ pdf.showPage()
 
 # 2. Kolejność kontroli ustalono przed porównaniem z kategoriami.
 page('Cel badania', 'Kiedy analitykowi przyda się podpowiedź modelu?')
-para(L, 174, 'Jeśli kod instrumentu prowadzi do wiarygodnej kartoteki, wystarczy pobrać kategorię. Co zrobić, gdy po kodzie nie udało się znaleźć dopasowania, a w zestawieniu pozostała tylko nazwa?', lines=3)
-para(L, 259, 'Na czas testu ukryto rodzaj inwestycji podany w raporcie. Model otrzymał tylko nazwę. Zaproponował kategorię i ustalił kolejność kontroli.', lines=2)
+para(L, 174, 'Zwykle analityk ustala rodzaj inwestycji po kodzie instrumentu. Gdy kodu nie uda się dopasować, model może podpowiedzieć kategorię na podstawie nazwy i ustalić kolejność ręcznej kontroli.', lines=3)
+para(L, 259, 'Żaden wpis bez kategorii nie miał użytecznej nazwy. Dlatego w teście ukryto znane kategorie i podano modelowi same nazwy.', lines=2)
 examples = pd.read_csv(base / 'results/examples.csv').sort_values('rank')
 assert examples['rank'].tolist() == [113, 543, 3547]
 labels = {'DBT': 'Dług', 'EC': 'Akcja', 'ABS-MBS': 'Papier hipoteczny'}
@@ -174,7 +179,7 @@ table(['Miejsce', 'Nazwa', 'Model', 'Fundusz'],
       [[num(r.rank), r.title, labels[r.model], labels[r.category]]
        for r in examples.itertuples()],
       [55, 140, 400, 566], top=305, dy=32, left=(0, 1, 2, 3))
-para(L, 470, 'Ile rozbieżności z raportem uda się znaleźć, jeśli analityk może sprawdzić tylko co piąty wpis?', font='B', color=green, lines=2)
+para(L, 470, 'Ile rozbieżności z raportem obejmie kontrola 20% wpisów?', font='B', color=green, lines=2)
 pdf.showPage()
 
 # 3. Pola i źródło danych.
@@ -194,7 +199,7 @@ pdf.showPage()
 
 # 4. Analiza danych i rozdzielenie prób.
 page('Podział danych', 'Jak ograniczono zapamiętywanie nazw?')
-para(L, 171, 'Na 48 351 instrumentów w zbiorze uczącym przypadało 25 305 różnych nazw. Aby ograniczyć ryzyko zapamiętania odpowiedzi, rozdzielono zarówno nazwy, jak i grupy kodów o tych samych pierwszych sześciu znakach.', lines=3)
+para(L, 171, 'W zbiorze uczącym na 48 351 instrumentów przypadało 25 305 różnych nazw. Między zbiorami nie powtarzały się ani ujednolicone nazwy, ani grupy instrumentów o tych samych pierwszych sześciu znakach kodu.', lines=3)
 categories = [('Akcje zwykłe', 'EC'), ('Instrumenty dłużne', 'DBT'),
               ('Papiery hipoteczne', 'ABS-MBS')]
 parts = [train, valid, test, external]
@@ -202,13 +207,13 @@ rows = [[label] + [num(d.category.eq(key).sum()) for d in parts] for label, key 
 rows.append(['Razem'] + [num(len(d)) for d in parts])
 table(['Rodzaj inwestycji', 'Nauka 2024', 'Walidacja 2024', 'Test 2024', 'Test 2025'],
       rows, [55, 318, 452, 555, 665], top=240, dy=33, highlight=4)
-para(L, 436, 'Pominięto kody ze sprzecznymi kategoriami. Do testu z IV kwartału 2025 r. wybrano nazwy i grupy kodów nieobecne w wydaniu sprzed roku. Przy pustej kategorii w źródle brakowało też użytecznej nazwy.', lines=3)
+para(L, 436, 'W obu latach pominięto kody o sprzecznych kategoriach. Z 320 550 wstępnie wybranych instrumentów z 2025 r. tylko 3,8% miało zarówno nazwę, jak i grupę kodów nieobecną w wydaniu z IV kwartału 2024 r.', lines=3)
 pdf.showPage()
 
 # 5. Metody i przebieg eksperymentu.
 page('Porównane metody', 'Czego modele uczą się z nazw?')
-para(L, 176, 'Porównano trzy proste metody. Pierwsza zawsze wskazywała instrument dłużny, bo takich przykładów było najwięcej. Druga szukała słów wybranych ręcznie. Trzecia korzystała ze słownika zbudowanego na danych uczących.', lines=3)
-para(L, 266, 'Oba modele uczyły się na fragmentach słów o długości trzech i czterech znaków. W nazwie ALEANNA występują np. ALE i LEAN. Im częściej fragment powtarzał się w różnych nazwach, tym mniejszą wagę mu nadano.', lines=3)
+para(L, 176, 'Trzy proste metody posłużyły do porównania. Pierwsza zawsze wybierała najczęstszą kategorię, czyli dług. Druga szukała słów wybranych ręcznie. Trzecia korzystała ze słownika zbudowanego na danych uczących.', lines=3)
+para(L, 266, 'Dwa modele uczono na fragmentach słów o długości 3 i 4 znaków. W nazwie ALEANNA występują np. ALE i LEAN. Im częściej fragment powtarzał się w różnych nazwach, tym mniejszą wagę mu nadano.', lines=3)
 point(357, 'Regresja logistyczna', 'Model szacuje prawdopodobieństwo każdej kategorii i wybiera tę z najwyższą wartością.')
 point(426, 'Liniowy SVM', 'Maszyna wektorów nośnych szuka granicy oddzielającej każdą kategorię od pozostałych. Dla każdej nazwy oblicza trzy wyniki. Wybiera kategorię z najwyższym wynikiem.')
 pdf.showPage()
@@ -236,14 +241,14 @@ para(L, 471, 'W teście z 2024 r. oba modele uzyskały niemal ten sam wynik. W 2
 pdf.showPage()
 
 # 8. Interpretacja przy jednakowej liczbie kontroli.
-page('Rekomendacja', 'Czy warto zacząć od najmniej pewnych wskazań?')
-para(L, 172, 'Pierwszeństwo miały wpisy o najmniejszej różnicy między dwiema najwyższymi ocenami modelu. W limicie 20% zmieściły się ALEANNA i FIGMA. Poza limitem pozostała m.in. rozbieżność z miejsca 3 547.', lines=3)
+page('Rekomendacja', 'Które wpisy warto sprawdzić najpierw?')
+para(L, 172, 'Warto zacząć od nazw, dla których dwie najwyższe oceny SVM są do siebie zbliżone. Do pierwszych 20% wpisów trafiły ALEANNA i FIGMA. Poza kolejką zostało 226 rozbieżności, w tym ta z miejsca 3 547.', lines=3)
 text(L, 263, 'Rozbieżności wśród 2 464 wybranych wpisów z 2025 r.', 18, 'B', green)
 bars([('Losowanie', review.loc['Losowo', 'wykryte'], 'średnio 159', grey),
       ('Najpierw wskazania „akcja”', review.loc['Najpierw EC', 'wykryte'], 'średnio 287', grey),
       ('Najmniejsza różnica ocen', found, num(found), green)],
      maximum=600, top=307, step=42, start=266, end=571)
-para(L, 438, 'Kolejka objęła 568 z 794 rozbieżności (71,5%). Pozostało 226.', font='B', color=green, lines=2)
-para(L, 476, 'Rozbieżność nie dowodzi błędu funduszu. W pilotażu warto potwierdzać kategorie w dokumentacji i porównać czas pracy z modelem i bez niego.', lines=2)
+para(L, 438, 'Wykryto 71,5% rozbieżności (568 z 794). Dotyczyły one 23,1% kontroli.', font='B', color=green, lines=2)
+para(L, 474, 'Rozbieżność nie dowodzi błędu funduszu. W pilotażu warto potwierdzać kategorie w dokumentacji i porównać czas pracy z modelem i bez niego.', lines=2)
 pdf.showPage()
 pdf.save()

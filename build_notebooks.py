@@ -27,7 +27,8 @@ def main():
             book = nbformat.read(path, as_version=4)
             print('Uruchamianie', filename, flush=True)
             NotebookClient(book, kernel_name='python3', timeout=300,
-                           record_timing=False, resources={'metadata': {'path': str(ROOT)}}).execute()
+                           record_timing=False, coalesce_streams=True,
+                           resources={'metadata': {'path': str(ROOT)}}).execute()
             nbformat.validate(book)
             nbformat.write(book, path)
             print('OK', filename, flush=True)
