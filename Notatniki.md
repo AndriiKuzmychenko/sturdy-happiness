@@ -15,17 +15,20 @@ Poniżej zebrano wszystkie obliczenia i wyniki. Kod można rozwinąć przy każd
 
 # 1. Analiza eksploracyjna danych
 
-**Decyzja analityka.** Po zamknięciu kwartału trzeba uzupełnić rodzaj inwestycji w kartotece funduszu. Gdy kod prowadzi do wiarygodnego wpisu, wystarczy pobrać kategorię. Model może się przydać, gdy takiego dopasowania brakuje, a pozostał opis. Sprawdzono dwie rzeczy. Czy z nazwy można odtworzyć kategorię? Jeśli da się sprawdzić tylko część propozycji, od których zacząć?
+**Zadanie analityka.** Po zamknięciu kwartału analityk uzupełnia listę inwestycji funduszu. Jeśli kod pozwala odnaleźć instrument w sprawdzonym rejestrze, wystarczy odczytać jego kategorię. W badaniu rozważono przypadek, w którym analityk ma do dyspozycji tylko nazwę.
 
-**Jak to sprawdzono?** Wzięto rekordy, dla których znano odpowiedź funduszu. Podczas testu ukryto ją przed modelem. Po ustaleniu kolejności porównano wskazania z raportami. Rozbieżność oznacza dwie różne odpowiedzi. Potwierdzenie błędu wymaga niezależnego źródła.
+1. Jak często model odtworzy kategorię z raportu funduszu?
+2. Które propozycje warto sprawdzić najpierw, jeśli można skontrolować najwyżej 20% wpisów?
+
+**Jak to sprawdzono?** W teście ukryto znane kategorie. Po ustaleniu kolejności kontroli porównano propozycje modelu z raportami. Różnicę między nimi nazwano rozbieżnością. Żeby stwierdzić, która odpowiedź jest prawidłowa, potrzebne jest niezależne źródło, np. dokumentacja emisji.
 
 Dane pochodzą z formularzy [N-PORT](https://www.sec.gov/data-research/sec-markets-data/form-n-port-data-sets). Fundusze opisują w nich skład portfela. Informacje publikuje amerykański urząd nadzorujący rynek papierów wartościowych (SEC). [Dokumentacja w punkcie 5.10](https://www.sec.gov/files/nport_readme.pdf#page=18) opisuje pola źródłowe. Z archiwów SEC za IV kwartał 2024 r. i IV kwartał 2025 r. odczytano tabelę `FUND_REPORTED_HOLDING.tsv`. Przykładowy wpis opisano w [README](README.md).
 
 ## Co oznaczają trzy kolumny?
 
-- **`grp` oznacza grupę instrumentów.** Ten sam instrument może wystąpić w wielu raportach pod różnymi nazwami. Wpisy połączono według dziewięcioznakowego kodu instrumentu (`ISSUER_CUSIP`). Z jego pierwszych sześciu znaków utworzono klucz do podziału danych. W jednej grupie może być wiele instrumentów.
+- **`grp` oznacza grupę instrumentów.** Ten sam instrument może wystąpić w wielu raportach pod różnymi nazwami. Wpisy połączono według dziewięcioznakowego kodu CUSIP (`ISSUER_CUSIP`). Z jego pierwszych sześciu znaków utworzono klucz do podziału danych. W jednej grupie może być wiele instrumentów.
 - **`title` to nazwa po ujednoliceniu pisowni.** Pochodzi z pola `ISSUER_TITLE`. Tylko na jej podstawie model wskazuje kategorię.
-- **`category` to odpowiedź funduszu.** Z pola `ASSET_CAT` wybrano trzy kategorie. Są to akcje zwykłe (EC), instrumenty dłużne (DBT) i papiery zabezpieczone kredytami hipotecznymi (ABS-MBS). W formularzu papiery hipoteczne stanowią odrębną kategorię.
+- **`category` to rodzaj inwestycji podany w raporcie.** Z pola `ASSET_CAT` wybrano trzy kategorie. Są to akcje zwykłe (EC), instrumenty dłużne (DBT) i papiery zabezpieczone kredytami hipotecznymi (ABS-MBS). W formularzu papiery hipoteczne stanowią odrębną kategorię.
 
 Po przygotowaniu danych jeden wiersz odpowiada jednemu instrumentowi. Poniżej pokazano po dwa przykłady z każdej kategorii w zbiorze uczącym. Klucze grup skrócono wyłącznie na potrzeby wyświetlania.
 
@@ -38,7 +41,7 @@ from experiment import ROOT, read_sample, split
 data = read_sample('sample.csv.gz')
 train, _, _ = split(data)
 print('Liczba instrumentów w zbiorze uczącym:', len(train))
-print('Liczba braków w próbie po filtrach:', train.eq('').sum().sum())
+print('Puste pola w zbiorze uczącym:', train.eq('').sum().sum())
 examples = train.groupby('category').head(2).copy()
 examples['grp'] = examples.grp.str[:8] + '…'
 print(examples.to_string(index=False))
@@ -48,7 +51,7 @@ print(examples.to_string(index=False))
 
 ~~~text
 Liczba instrumentów w zbiorze uczącym: 48351
-Liczba braków w próbie po filtrach: 0
+Puste pola w zbiorze uczącym: 0
       grp                                                                                                                                               title category
 27701bd8…                                                                                                                                           SAFRAN SA       EC
 2959f1ae…                                                                                                                            SVENSKA CELLULOSA AB SCA       EC
@@ -58,40 +61,50 @@ Liczba braków w próbie po filtrach: 0
 35cd3f2d…                                                                                                            AFC HOME EQUITY LOAN TRUST AFC 1997 3 2A  ABS-MBS
 ~~~
 
-## Od pozycji w portfelu do jednej nazwy na kod
+## Od pozycji w portfelu do jednego wiersza na instrument
 
-Najpierw sprawdzono, czy w źródle występują puste kategorie z przydatnym opisem. W obu wydaniach przed filtrowaniem kodów zliczono puste kategorie i sprawdzono, ile z nich miało opis po oczyszczeniu (co najmniej trzy znaki, z pominięciem NONE, UNKNOWN i NOT AVAILABLE). W skrypcie `prepare.py` sprawdzono format kodów, wykluczono kody o sprzecznych kategoriach oraz pominięto nieużyteczne opisy. Po ujednoliceniu wielkości liter i usunięciu interpunkcji każdemu kodowi przypisano najczęściej występującą nazwę. Przy remisie decydowała kolejność alfabetyczna.
+Najpierw policzono wiersze z pustą kategorią. Sprawdzono, ile z nich miało użyteczną nazwę. Po ujednoliceniu pisowni nazwa musiała liczyć co najmniej trzy znaki. Pominięto opisy `NONE`, `UNKNOWN` i `NOT AVAILABLE`.
+
+Skrypt [prepare.py](prepare.py) wykonał te same czynności dla obu wydań.
+
+1. Pozostawił dziewięcioznakowe kody złożone z wielkich liter i cyfr, zakończone cyfrą. Odrzucił kody rozpoczynające się od sześciu zer lub sześciu dziewiątek. Ten filtr sprawdza format. Nie sprawdza cyfry kontrolnej.
+2. Zebrał wszystkie kategorie dla każdego kodu. Jeśli pod tym samym kodem wystąpiły różne kategorie, wyłączył cały kod. Dopiero potem ograniczył zbiór do trzech badanych klas.
+3. Zamienił litery na wielkie, zastąpił ciągi znaków spoza zakresu A-Z i 0-9 pojedynczą spacją i usunął skrajne spacje. Dla każdego kodu wybrał najczęstszą użyteczną nazwę. Przy remisie decydowała kolejność alfabetyczna.
+
+W poniższej tabeli `pozycje` to liczba wierszy w raportach. Od wiersza `kody` liczone są unikalne kody instrumentów. Wiersz `kwalifikacja` podaje liczbę kodów po zastosowaniu opisanych zasad, a `próba` liczbę kodów wybranych do badania.
 
 <details><summary>Kod w Pythonie (2)</summary>
 
 ~~~python
 audit = pd.read_csv(ROOT / 'results/audit.csv').set_index('rok')
-print(audit[['pozycje', 'brak_kategorii', 'brak_kategorii_z_opisem']].to_string())
-print('Przygotowanie próby z 2024 r.')
-print(audit.loc[2024, ['kody', 'konflikty', 'kwalifikacja', 'próba']].to_string())
-print(f"Udział kodów z konfliktem: {audit.loc[2024, 'konflikty'] / audit.loc[2024, 'kody']:.2%}")
+print(audit.T.to_string())
+conflict_share = 100 * audit['konflikty'] / audit['kody']
+print('Odsetek kodów ze sprzecznymi kategoriami (%)')
+print(conflict_share.round(2).to_string())
 ~~~
 
 </details>
 
 ~~~text
-      pozycje  brak_kategorii  brak_kategorii_z_opisem
+rok                         2024     2025
+pozycje                  5080041  5105506
+brak_nazwy                   440        8
+brak_kategorii               440        8
+brak_kategorii_z_opisem        0        0
+format_CUSIP             3128698  3251330
+kody                      357207   369336
+konflikty                  22153    22620
+kwalifikacja              309990   320550
+próba                      75574    12324
+Odsetek kodów ze sprzecznymi kategoriami (%)
 rok
-2024  5080041             440                        0
-2025  5105506               8                        0
-Przygotowanie próby z 2024 r.
-kody            357207
-konflikty        22153
-kwalifikacja    309990
-próba            75574
-Udział kodów z konfliktem: 6.20%
+2024    6.20
+2025    6.12
 ~~~
 
-**Dlaczego symulacja?** W 2024 r. kategorii brakowało w 440 wierszach, a w 2025 r. w ośmiu. W żadnym z nich nie było użytecznego opisu. Model oparty na nazwie nie miałby z czego skorzystać. W badaniu można ocenić odtwarzanie znanych kategorii. Skuteczność przy rzeczywistych brakach w systemie firmy pozostaje do sprawdzenia.
+**Dlaczego symulacja?** Kategorii brakowało w 440 wierszach z 2024 r. i w ośmiu z 2025 r. Żaden z tych 448 wpisów nie miał użytecznej nazwy. Żeby ocenić model, w teście celowo ukryto znane kategorie. Wynik opisuje odtwarzanie zapisów z raportu. Na rzeczywistych brakach w firmie skuteczność może być inna.
 
-W przypadku kodu o kilku różnych kategoriach nie da się ustalić jednej odpowiedzi na podstawie samych raportów. Z tego powodu wyłączono 22 153 kody z wydania z 2024 r. i 22 620 z wydania z 2025 r. Oznacza to, że wyniki mogą być zbyt optymistyczne dla kartoteki zawierającej nierozwiązane konflikty.
-
-Weryfikacja CUSIP dotyczy układu znaków, bez sprawdzania cyfry kontrolnej.
+**Co wykluczono?** Pod jednym kodem pojawiały się różne kategorie w 22 153 przypadkach z 2024 r. i w 22 620 z 2025 r. Takich sporów nie da się rozstrzygnąć na podstawie samej nazwy. Po ich wykluczeniu badanie dotyczy łatwiejszego zadania, w którym dla każdego kodu istnieje jedna kategoria odniesienia.
 
 ## Jak często występuje każda z klas?
 
@@ -246,7 +259,7 @@ Name: count, dtype: int64
   </tbody>
 </table>
 
-W zbiorze uczącym 48 351 kodom odpowiada 25 305 różnych nazw. Opis FANNIE MAE POOL występuje 2 764 razy. Z kolei 128 nazw pojawia się w więcej niż jednej kategorii pod różnymi kodami. Gdy opis jest identyczny, model oparty wyłącznie na tekście zwróci tę samą odpowiedź. W takich sytuacjach rozpoznanie instrumentu może wymagać dodatkowych informacji.
+W zbiorze uczącym 48 351 kodom odpowiada 25 305 różnych nazw. Opis FANNIE MAE POOL występuje przy 2 764 różnych kodach. Z kolei 128 nazw pojawia się w więcej niż jednej kategorii pod różnymi kodami. Gdy opis jest identyczny, model oparty wyłącznie na tekście zwróci tę samą odpowiedź. W takich sytuacjach rozpoznanie instrumentu może wymagać dodatkowych informacji.
 
 W ocenie końcowej sprawdzono również, czy częste powtarzanie się nazw wpływa na wynik.
 
@@ -256,13 +269,13 @@ W ocenie końcowej sprawdzono również, czy częste powtarzanie się nazw wpły
 
 # 2. Podział danych i ryzyko wycieku informacji
 
-**Czy model potrafi ocenić nazwę, której wcześniej nie widział?** Przykładowo 169 pozycji dotyczących tego samego papieru Figma nie powinno dawać 169 oddzielnych szans na rozpoznanie go w teście. Po połączeniu wpisów po kodzie nadal trzeba sprawdzić, czy identyczne nazwy nie kryją się pod innymi kodami.
+**Czy model potrafi ocenić nazwę, której wcześniej nie widział?** W raportach odnaleziono 169 wpisów z tym samym kodem akcji Figma. W teście ten instrument występuje raz. Po połączeniu wpisów po kodzie nadal trzeba sprawdzić, czy taka sama nazwa występuje przy innych kodach.
 
-Model powinien rozpoznawać nowe instrumenty. Gdyby ten sam opis występował po obu stronach podziału, wysoki wynik mógłby świadczyć o zapamiętaniu nazwy. Z tego względu całe grupy powiązanych emisji rozdzielono według pierwszych sześciu znaków [CUSIP](https://www.cusip.com/identifiers.html?section=CUSIP). Kolumna `grp` zawiera skrót tego prefiksu i służy wyłącznie do podziału danych. Różne prefiksy nie gwarantują rozdzielenia wszystkich spółek należących do jednej grupy kapitałowej.
+Gdyby identyczne nazwy występowały w zbiorze uczącym i testowym, wysoki wynik mógłby wynikać z ich zapamiętania. Z tego względu całe grupy powiązanych emisji rozdzielono według pierwszych sześciu znaków kodu CUSIP. Te sześć znaków to prefiks. Z każdego prefiksu powstaje stały klucz `grp`, który służy do wyboru, podziału i kontroli prób. Różne prefiksy nie gwarantują rozdzielenia wszystkich spółek należących do jednej grupy kapitałowej.
 
 ## Co się dzieje przy losowym podziale wierszy?
 
-Na potrzeby demonstracji wyłącznie zbiór uczący podzielono losowo w proporcji 80% do 20%. Następnie obliczono, jaki odsetek wpisów w mniejszej części ma nazwę lub prefiks występujący również w większej części.
+Na potrzeby demonstracji zbiór uczący podzielono ponownie, tym razem losowo w proporcji 80% do 20%. Następnie obliczono, jaki odsetek wpisów w mniejszej części ma nazwę lub prefiks występujący również w większej części.
 
 <details><summary>Kod w Pythonie (1)</summary>
 
@@ -273,26 +286,33 @@ from experiment import read_sample, split, check_disjoint
 data = read_sample('sample.csv.gz')
 train, valid, test = split(data)
 left, right = train_test_split(train, test_size=.2, random_state=42)
-for key in ['grp', 'title']:
-    print(key, f'{right[key].isin(left[key]).mean():.1%} wpisów z wartością występującą także w większej części')
+for key, label in [('grp', 'Grupa kodów'), ('title', 'Nazwa')]:
+    share = right[key].isin(left[key]).mean()
+    print(f'{label} obecna również w większej części: {share:.1%}'.replace('.', ','))
 ~~~
 
 </details>
 
 ~~~text
-grp 89.4% wpisów z wartością występującą także w większej części
-title 54.9% wpisów z wartością występującą także w większej części
+Grupa kodów obecna również w większej części: 89,4%
+Nazwa obecna również w większej części: 54,9%
 ~~~
 
 Po losowym podziale 54,9% wierszy w mniejszej części miało nazwę obecną również w większej części. W przypadku grup emisji odsetek ten wyniósł 89,4%. Taki podział utrudniałby ocenę skuteczności dla nowych nazw.
 
 ## Właściwy podział danych z 2024 r.
 
-W pilotażu wybrano grupy, w których pierwszym znakiem skrótu jest 0, 1, 2 lub 3. Odpowiada to w przybliżeniu jednej czwartej grup. Drugi znak przyjmuje 16 możliwych wartości. Pierwszych 10 wartości przypisuje grupę do zbioru uczącego, kolejne 3 do walidacji, a ostatnie 3 do testu. Liczba instrumentów w grupach jest różna, więc proporcje wierszy mogą odbiegać od tych udziałów.
+Zachowano wybór z badania wstępnego. Zamiast losować każdy wiersz osobno, użyto dwóch znaków klucza `grp`. Każdy znak może przyjąć 16 wartości od 0 do 9 oraz od a do f.
+
+- Pierwszy znak wybiera grupy do próby z 2024 r. Wartości 0, 1, 2 lub 3 obejmują około jednej czwartej grup.
+- Drugi znak przypisuje całą grupę do jednej części. Cyfry 0 do 9 oznaczają uczenie, litery a, b, c walidację, a d, e, f test.
+
+Przykładowo klucz rozpoczynający się od `2b` oznacza grupę wybraną do walidacji. Tę samą regułę można odtworzyć przy każdym uruchomieniu. Grupy różnią się liczebnością, więc proporcje wierszy nie muszą być takie same jak proporcje grup.
 
 <details><summary>Kod w Pythonie (2)</summary>
 
 ~~~python
+# W zapisie szesnastkowym litera b oznacza 11.
 bucket = data.grp.str[1].map(lambda c: int(c, 16))
 before = [sum(bucket < 10), sum(bucket.between(10,12)), sum(bucket > 12)]
 after = [len(train), len(valid), len(test)]
@@ -334,7 +354,7 @@ counts
   </tbody>
 </table>
 
-Z walidacji i testu wyłączono łącznie 6 572 wpisy o nazwach widzianych wcześniej. Nazw występujących w zbiorze uczącym nie ma w walidacji ani w teście. Dodatkowo z testu usunięto nazwy obecne w walidacji.
+Kolumny `przed` i `po` pokazują liczebności przed usunięciem i po usunięciu wspólnych nazw. Z walidacji i testu wyłączono łącznie 6 572 wpisy. Nazw występujących w zbiorze uczącym nie ma w walidacji ani w teście. Dodatkowo z testu usunięto nazwy obecne w walidacji.
 
 ## Test zewnętrzny na danych z 2025 r.
 
@@ -363,7 +383,7 @@ Liczba obserwacji w teście zewnętrznym: 12324
 
 Wybór najczęstszego wariantu nazwy wymaga zebrania raportów za cały okres. Dlatego wnioski dotyczą kartoteki przygotowanej po zakończeniu kwartału. Nie można ich bezpośrednio przenieść na dzień pierwszej emisji.
 
-Do modelu trafia wyłącznie nazwa. Pominięto identyfikatory, typ jednostki, wartość pozycji i pola wypełniane tylko dla niektórych klas. Do budowy słownika i wyznaczenia wag TF-IDF wykorzystano wyłącznie zbiór uczący.
+Do modelu trafia wyłącznie nazwa. Pominięto identyfikatory, typ jednostki, wartość pozycji i pola wypełniane tylko dla niektórych klas. Słownik i wagi fragmentów nazw (TF-IDF) wyznaczono na zbiorze uczącym. Opis tych wag znajduje się w trzecim notatniku.
 
 Wyniki pilotażu z 2024 r. były już znane w chwili opracowania [planu testu zewnętrznego](PROTOKOL.md). Kryteria oceny zapisano przed analizą wyników z 2025 r.
 
@@ -373,20 +393,20 @@ Wyniki pilotażu z 2024 r. były już znane w chwili opracowania [planu testu ze
 
 # 3. Porównanie metod na zbiorze walidacyjnym
 
-**Czy warto uczyć model, skoro można szukać znanych słów?** Zestawiono metody wymagające jedynie prostych reguł z metodami uczonymi na przykładach. Szczególnie istotne są wpisy, w których słownik nie rozpoznaje żadnego słowa.
+**Czy warto uczyć model, skoro można szukać znanych słów?** Zestawiono metody wymagające jedynie prostych reguł z metodami uczonymi na przykładach. Szczególnie istotne są wpisy, w których żadne słowo nie występuje w słowniku.
 
 Wszystkie metody oceniono na tych samych 11 086 instrumentach. Kryterium wyboru było Macro F1. Do wyboru modelu nie wykorzystano żadnego z dwóch zbiorów testowych.
 
 ## Punkty odniesienia
 
 1. **Klasa większościowa.** Każdemu wpisowi przypisano DBT, czyli najczęstszą klasę w zbiorze uczącym.
-2. **Reguły ręczne.** W nazwie wyszukiwano najpierw oznaczenia papierów hipotecznych, później długu lub roku. Przy braku wskazówki przypisywano EC. Taka reguła może zbyt często wskazywać akcje.
+2. **Reguły ręczne.** W nazwie wyszukiwano najpierw oznaczenia papierów hipotecznych, później słów związanych z długiem lub roku z przedziału od 2020 do 2099. Przy braku wskazówki przypisywano EC. Taka reguła może zbyt często wskazywać akcje.
 3. **Słownik ze zbioru uczącego.** Uwzględniono słowa występujące w nazwach co najmniej 15 instrumentów, z których przynajmniej 90% należało do jednej klasy. Każde słowo liczono najwyżej raz dla danego kodu. Przy kilku pasujących hasłach decydowały kolejno odsetek zgodnych przypisań, liczba obserwacji i kolejność alfabetyczna. W przypadku braku hasła przypisywano DBT. Progi przyjęto przed testem zewnętrznym, bez ich optymalizacji.
 
 <details><summary>Kod w Pythonie (1)</summary>
 
 ~~~python
-from experiment import read_sample, split, fit, predict, metrics, dictionary_predict, rules, detail
+from experiment import read_sample, split, fit, predict, metrics, detail
 train, valid, _ = split(read_sample('sample.csv.gz'))
 fitted = fit(train)
 vec, models, dictionary, majority = fitted
@@ -449,18 +469,22 @@ Liczba haseł: 978
   </tbody>
 </table>
 
-Słowo POOL występuje w 7 438 opisach ze zbioru uczącego. Około 95,5% z nich należy do ABS-MBS. To dobry przykład łatwej do wyjaśnienia wskazówki. Ograniczeniem słownika jest konieczność znalezienia dokładnie takiego słowa.
+Słowo POOL wystąpiło w nazwach 7 438 instrumentów w zbiorze uczącym. W 95,5% przypadków fundusze podały kategorię ABS-MBS. Dlatego słowo POOL znalazło się w słowniku. Słownik rozpoznaje tylko pełne słowa.
 
 ## Zamiana tekstu na cechy liczbowe
 
-W metodzie TF-IDF wykorzystano fragmenty słów o długości trzech lub czterech znaków, z uwzględnieniem granic słowa. Fragmenty obecne w wielu opisach otrzymują niższą wagę IDF. Pozostawiono fragmenty występujące w co najmniej trzech opisach i ograniczono liczbę cech do 18 000. Słownik fragmentów i ich wagi wyznaczono wyłącznie na podstawie zbioru uczącego.
+Modele korzystają również z części słów. Na przykład w słowie BOND występują fragmenty BON i OND. W poniższym wyniku spacja oznacza początek lub koniec słowa.
+
+Metoda TF-IDF zamienia nazwę na zestaw liczb. TF uwzględnia liczbę wystąpień fragmentu w danej nazwie. IDF zmniejsza wagę fragmentów powtarzających się w wielu nazwach. Na koniec każdy niezerowy wektor przeskalowano do długości 1, aby sam rozmiar opisu nie przesądzał o wielkości jego wartości.
+
+Użyto fragmentów o długości trzech i czterech znaków, które wystąpiły w co najmniej trzech opisach. Limit wynosił 18 000 cech. Listę fragmentów i ich wagi wyznaczono wyłącznie na zbiorze uczącym.
 
 <details><summary>Kod w Pythonie (2)</summary>
 
 ~~~python
 print('Przykładowe fragmenty:', vec.build_analyzer()('BOND'))
 print('Rozmiar słownika TF-IDF:', len(vec.vocabulary_))
-print('Liczba iteracji:', {name: model.n_iter_ for name, model in models.items()})
+print('Liczba iteracji uczenia:', {name: model.n_iter_ for name, model in models.items()})
 ~~~
 
 </details>
@@ -468,27 +492,33 @@ print('Liczba iteracji:', {name: model.n_iter_ for name, model in models.items()
 ~~~text
 Przykładowe fragmenty: [' bo', 'bon', 'ond', 'nd ', ' bon', 'bond', 'ond ']
 Rozmiar słownika TF-IDF: 18000
-Liczba iteracji: {'Regresja': array([43], dtype=int32), 'SVM': 114}
+Liczba iteracji uczenia: {'Regresja': array([43], dtype=int32), 'SVM': 114}
 ~~~
 
-## Założenia modeli
+## Jak oba modele wybierają kategorię?
 
-**Regresja logistyczna** wyznacza liniowy wynik dla każdej klasy, a następnie przelicza wyniki na prawdopodobieństwa. Wskazuje klasę o największym prawdopodobieństwie. Logarytm ilorazu prawdopodobieństw dwóch klas jest liniową funkcją cech.
+Każdy model uczy się, które fragmenty nazwy przemawiają za daną kategorią. Przy przewidywaniu mnoży wartości cech przez wyuczone współczynniki, sumuje je i dodaje stałą. To założenie liniowości.
 
-**Liniowa maszyna wektorów nośnych (SVM)** porównuje każdą klasę z pozostałymi. Wyznacza granicę o dużym marginesie, dopuszczając błędy z karą. Wybiera klasę o najwyższym wyniku. Wynik ten nie jest prawdopodobieństwem.
+**Regresja logistyczna** przelicza trzy wyniki na oszacowania prawdopodobieństwa o sumie 1. Wybiera kategorię z najwyższą wartością.
 
-W obu modelach zastosowano regularyzację L2 z parametrem C = 1. Klasom nadano wagi odwrotnie proporcjonalne do ich liczebności w zbiorze uczącym. Dzięki temu pojedyncza obserwacja z mniej licznej klasy EC ma większy wpływ na uczenie. Szczegóły implementacji zawiera plik [experiment.py](experiment.py).
+**Liniowa maszyna wektorów nośnych (SVM)** osobno porównuje każdą klasę z pozostałymi. Szuka granicy z możliwie szerokim odstępem między klasami, uwzględniając koszt błędów. Wygrywa najwyższa z trzech ocen. Oceny mogą być ujemne i nie są prawdopodobieństwami.
+
+W obu modelach regularyzacja L2 ogranicza nadmiernie duże współczynniki. Zachowano ustawienie C = 1. Wagi klas są odwrotnie proporcjonalne do liczby przykładów w zbiorze uczącym. Dzięki temu pojedyncza akcja ma większą wagę w uczeniu niż pojedynczy instrument dłużny. Szczegóły zawiera [experiment.py](experiment.py).
 
 ## Miary oceny
 
-Precyzja określa, jaka część wskazań danej klasy zgadza się z raportem. Pełność określa, jaką część wszystkich raportowanych pozycji tej klasy rozpoznano. F1 to średnia harmoniczna precyzji i pełności. Macro F1 to średnia arytmetyczna F1 trzech klas. Trafność oznacza udział poprawnych wskazań we wszystkich przypadkach.
+- **Trafność** określa udział wszystkich wskazań zgodnych z raportem.
+- **Precyzja** odpowiada np. na pytanie, ile spośród wskazań „akcja” potwierdzają raporty.
+- **Pełność** określa, jaką część wszystkich akcji z raportów model rozpoznał.
+- **F1** łączy precyzję i pełność jednej klasy za pomocą średniej harmonicznej. Niska wartość jednej z miar obniża F1.
+- **Macro F1** to średnia arytmetyczna trzech wyników F1. Każda klasa ma tę samą wagę, dlatego ta miara służy do wyboru metody.
 
 [Definicje miar w dokumentacji scikit-learn](https://scikit-learn.org/stable/modules/model_evaluation.html#classification-metrics)
 
 <details><summary>Kod w Pythonie (3)</summary>
 
 ~~~python
-pred, margin = predict(fitted, valid.title)
+pred, _ = predict(fitted, valid.title)
 scores = metrics(valid, pred)
 winner = scores.macro_f1.idxmax()
 print('Najwyższe Macro F1:', winner)
@@ -549,7 +579,7 @@ Najwyższe Macro F1: SVM
 import matplotlib.pyplot as plt
 plt.rcParams.update({'figure.figsize': (8, 3.2), 'axes.spines.top': False,
                      'axes.spines.right': False, 'font.size': 11})
-grey, green, orange = '#536A5D', '#175634', '#994724'
+grey, green = '#536A5D', '#175634'
 ax = scores.macro_f1.plot.barh(color=[grey,grey,grey,green,green], width=.63)
 ax.set(xlim=(0,1.05), xlabel='Macro F1 na walidacji', ylabel='')
 ax.bar_label(ax.containers[0], labels=[f'{v:.4f}'.replace('.', ',') for v in scores.macro_f1], padding=4)
@@ -561,7 +591,7 @@ plt.show()
 
 ![Macro F1 metod na walidacji](results/wykres-2.png)
 
-Najwyższe Macro F1 na walidacji uzyskano dla SVM (0,8834). Dla słownika wynik wyniósł 0,8105, chociaż jego trafność przekroczyła 91%. Różnica między miarami uzasadnia osobną ocenę każdej klasy.
+Najwyższe Macro F1 na walidacji uzyskano dla SVM (0,8834). Słownik osiągnął trafność 91,1% i Macro F1 równe 0,8105. Trafność liczy każdy instrument tak samo, więc najliczniejsza klasa ma na nią największy wpływ. Macro F1 daje taką samą wagę również rzadkim akcjom.
 
 ## Co się dzieje, gdy w nazwie brakuje hasła ze słownika?
 
@@ -570,7 +600,8 @@ W obu grupach porównano trafność słownika i SVM. Podział na grupy zależy w
 <details><summary>Kod w Pythonie (5)</summary>
 
 ~~~python
-has_word = valid.title.str.split().apply(set(dictionary.word).isdisjoint).eq(False)
+known_words = set(dictionary.word)
+has_word = valid.title.str.split().map(lambda words: bool(known_words.intersection(words)))
 for name, mask in [('z hasłem',has_word), ('bez hasła',~has_word)]:
     group = pred.loc[mask, ['Słownik', 'SVM']]
     print(name, len(group))
@@ -633,9 +664,9 @@ ABS-MBS   43    40     3255
   </tbody>
 </table>
 
-W 1 212 nazwach nie wystąpiło żadne hasło ze słownika. W tej grupie domyślne przypisanie DBT dało 55,5% trafień. SVM poprawnie rozpoznał 66,3% tych samych instrumentów. Fragmenty słów dostarczyły zatem informacji przydatnych również dla części nazw bez dopasowania słownikowego.
+W nazwach 1 212 instrumentów nie wystąpiło żadne hasło ze słownika. W tej grupie domyślne przypisanie DBT dało 55,5% trafień. SVM poprawnie rozpoznał 66,3% tych samych instrumentów. Fragmenty słów dostarczyły zatem informacji przydatnych również dla części nazw bez dopasowania słownikowego.
 
-Na walidacji najniższą precyzję odnotowano dla akcji. W teście zewnętrznym porównano więc m.in. dwa sposoby ustalania kolejności kontroli. W pierwszym pierwszeństwo mają wskazania akcji. W drugim pierwszeństwo mają przypadki, w których SVM przypisuje dwóm klasom zbliżone wyniki.
+Na walidacji najniższą precyzję odnotowano dla akcji. Dlatego jednym z punktów odniesienia w teście zewnętrznym było sprawdzenie najpierw wskazań „akcja”. Porównano je z losowaniem oraz z pierwszeństwem najmniej jednoznacznych wskazań SVM.
 
 [Wróć do spisu](#cztery-notatniki-projektu)
 
@@ -643,7 +674,7 @@ Na walidacji najniższą precyzję odnotowano dla akcji. W teście zewnętrznym 
 
 # 4. Ocena końcowa i kolejność kontroli
 
-**Jak rozdzielić ograniczony czas analityka?** Najpierw oceniono, jak często model odtwarza kategorię funduszu. Następnie dla tych samych prognoz zmieniano tylko kolejność sprawdzania wpisów. Limit 20% to założenie o liczbie kontroli. Pojedyncze sprawy mogą wymagać różnej ilości czasu.
+**Jak wybrać wpisy do sprawdzenia?** Najpierw oceniono, jak często model odtwarza kategorię funduszu. Następnie dla tych samych prognoz zmieniano tylko kolejność sprawdzania wpisów. Limit 20% to założenie o liczbie kontroli. Sprawdzenie poszczególnych wpisów może trwać różnie. Limit nie określa procentu czasu pracy.
 
 Do oceny końcowej wybrano liniową maszynę wektorów nośnych (SVM) na podstawie wyniku walidacji. Aby notatnik działał samodzielnie, powtórzono uczenie na tych samych 48 351 instrumentach. Do zbioru uczącego nie dodano danych walidacyjnych. Wyniki testu wewnętrznego z 2024 r. były znane z pilotażu. Nową ocenę przeprowadzono na próbie z 2025 r. zgodnie z [wcześniej zapisanym planem](PROTOKOL.md).
 
@@ -652,13 +683,14 @@ Do oceny końcowej wybrano liniową maszynę wektorów nośnych (SVM) na podstaw
 ~~~python
 import pandas as pd
 import numpy as np
-from experiment import (read_sample, split, check_disjoint, fit, evaluate, review_order)
+from experiment import (ROOT, read_sample, split, check_disjoint, fit, evaluate,
+                        review_order, review_examples)
 
 data = read_sample('sample.csv.gz')
 train, valid, test = split(data)
 external = read_sample('external.csv.gz')
 check_disjoint(data, external)
-print(pd.read_csv('results/audit.csv').set_index('rok').T)
+print(pd.read_csv(ROOT / 'results/audit.csv').set_index('rok').T)
 parts = {'walidacja':valid, 'test_2024':test, 'test_2025':external}
 pd.DataFrame({key: x.category.value_counts() for key,x in parts.items()})
 ~~~
@@ -715,7 +747,7 @@ próba                      75574    12324
   </tbody>
 </table>
 
-W wydaniu z IV kwartału 2025 r. po wstępnej kwalifikacji pozostało 320 550 kodów. Warunek nowej nazwy i nowego prefiksu spełniły 12 324 kody (3,8%). Wyniki testu dotyczą tylko tej grupy. Przy porównywaniu okresów znaczenie mają również różnice w składzie klas i częstości powtórzeń nazw.
+W wydaniu z IV kwartału 2025 r. po wstępnej kwalifikacji pozostało 320 550 kodów. W przypadku 12 324 kodów (3,8%) w wydaniu sprzed roku nie wystąpiła ani wybrana nazwa, ani grupa wyznaczona przez pierwsze sześć znaków kodu. Wyniki testu dotyczą tylko tej grupy. Przy porównywaniu okresów znaczenie mają również różnice w składzie klas i częstości powtórzeń nazw.
 
 <details><summary>Kod w Pythonie (2)</summary>
 
@@ -785,7 +817,7 @@ W teście wewnętrznym wyniki regresji logistycznej i SVM były niemal identyczn
 
 ## Wpływ powtarzających się nazw
 
-Każdemu z n kodów o tej samej nazwie nadano wagę 1/n. W ten sposób wszystkie wystąpienia danej nazwy mają łącznie wagę 1. Następnie ponownie obliczono Macro F1 na podstawie ważonych liczb trafień i pomyłek. Nie zmieniano modelu.
+Jeśli ten sam opis dotyczy np. dziesięciu kodów, każdy dostaje wagę 1/10. W ten sposób wszystkie wystąpienia danej nazwy mają łącznie wagę 1. Następnie ponownie obliczono Macro F1 na podstawie ważonych liczb trafień i pomyłek. Nie zmieniano modelu.
 
 <details><summary>Kod w Pythonie (3)</summary>
 
@@ -852,11 +884,11 @@ Różne prefiksy: 5577
   </tbody>
 </table>
 
-Po zmianie wag Macro F1 dla SVM wyniosło 0,9129. Wniosek o przewadze nad słownikiem nie zależy tu od wielokrotnych wystąpień tych samych nazw.
+Po zmianie wag Macro F1 dla SVM wyniosło 0,9129 wobec 0,9128 przy równej wadze kodów. Wniosek o przewadze nad słownikiem nie zależy tu od wielokrotnych wystąpień tych samych nazw.
 
 ## Jak odczytać macierz pomyłek?
 
-Wiersze oznaczają klasy zgłoszone przez fundusze, a kolumny wskazania SVM. Na przekątnej znajdują się przypadki zgodności. Każda komórka poza przekątną wskazuje konkretny rodzaj pomyłki.
+Wiersze oznaczają klasy zgłoszone przez fundusze, a kolumny wskazania SVM. Na przekątnej znajduje się 11 530 zgodnych odpowiedzi. Przykładowo 170 w wierszu EC i kolumnie DBT oznacza, że model przypisał kategorię długu 170 instrumentom opisanym w raportach jako akcje.
 
 <details><summary>Kod w Pythonie (4)</summary>
 
@@ -976,55 +1008,75 @@ Rozbieżności: 794
 
 Spośród 1 416 wskazań akcji 1 183 zgadzały się z raportem. Precyzja dla EC wyniosła zatem 83,5% i była najniższa spośród trzech klas. Z kolei spośród 1 364 raportowanych akcji rozpoznano 86,7%. To pełność.
 
-W raporcie obie nazwy z przykładu, FIGMA INC i ALEANNA INC, oznaczają akcje. Dla pierwszej model wskazał akcję, dla drugiej instrument dłużny. Rozbieżność jest powodem do weryfikacji. Sama nazwa nie pozwala ustalić, czy przypisanie w raporcie jest prawidłowe.
+W danych dla FIGMA INC i ALEANNA INC fundusze zgłosiły akcje. Dla pierwszej nazwy model wskazał akcję, dla drugiej instrument dłużny. Rozbieżność jest powodem do weryfikacji. Sama nazwa nie pozwala ustalić, czy przypisanie w raporcie jest prawidłowe.
 
 ## Jak wykorzystać ograniczoną liczbę kontroli?
 
 Przyjęto możliwość sprawdzenia jednej piątej wpisów. Mała różnica między dwoma najwyższymi wynikami SVM oznacza niejednoznaczny wybór. W porównaniu zachowano ten sam zestaw wskazań SVM i tę samą liczbę kontroli.
 
-Dla losowania z całej próby oraz dla wariantu z pierwszeństwem EC podano wartości oczekiwane. W tym drugim wariancie kontrola obejmuje wszystkie 1 416 wskazań EC i 1 048 wpisów wylosowanych spośród pozostałych.
+Dla obu wariantów losowych obliczono średni wynik, jakiego można się spodziewać przy wielokrotnym losowaniu. Przy pierwszeństwie akcji do kolejki wchodzą wszystkie wskazania EC (1 416). Zawierają one 233 rozbieżności. Pozostałe 1 048 miejsc przypada losowym wpisom z innych klas.
+
+W wariancie SVM jedynym kryterium kolejności jest różnica ocen. Przy identycznej różnicy decyduje losowanie ze stałym ustawieniem (42). Pozwala to uzyskać tę samą kolejność przy każdym uruchomieniu na tych samych danych.
 
 <details><summary>Kod w Pythonie (6)</summary>
 
 ~~~python
 queue = final['review']
-print(queue.round(2).to_string())
 k = len(external) // 5
-ec = pred25.SVM.eq('EC')
-expected = wrong[ec].sum() + (k-ec.sum()) * wrong[~ec].mean()
-print('Najpierw EC, oczekiwana liczba rozbieżności:', round(expected, 1))
 order = review_order(gap25)
-assert wrong.to_numpy()[order[:k]].sum() == queue.loc['Mała różnica SVM','wykryte']
+found = wrong.to_numpy()[order[:k]].sum()
+assert found == queue.loc['Mała różnica SVM', 'wykryte']
+print(queue[['kontrole', 'wykryte', 'poza_kolejka']].round(2).to_string())
 
-# Trzy przykłady po ustaleniu miejsc w całej kolejce.
-from experiment import ROOT, review_examples
+# Remis w miejscu, w którym kończy się limit kontroli.
+cutoff = gap25[order[k - 1]]
+tied = gap25 == cutoff
+print('Wcześniejsze pozycje:', int((gap25 < cutoff).sum()))
+print('Pozycje z tą samą różnicą ocen:', int(tied.sum()))
+print('Rozbieżności wśród nich:', int(wrong[tied].sum()))
+
+# Odczyt ocen trzech klas w kolejności zwracanej przez SVM.
 cases = review_examples(external, pred25, gap25)
-print(cases.round(3).to_string(index=False))
 published = pd.read_csv(ROOT / 'results/examples.csv')
 pd.testing.assert_frame_equal(cases.reset_index(drop=True), published, atol=1e-8)
+vectorizer, models, _, _ = fitted
+svm = models['SVM']
+scores = pd.DataFrame(svm.decision_function(vectorizer.transform(cases.title)),
+                      columns=svm.classes_, index=cases.index)
+assert scores.idxmax(axis=1).equals(cases.model)
+print(cases.join(scores)[['title', 'EC', 'DBT', 'ABS-MBS', 'gap', 'rank', 'category']]
+      .round(3).to_string(index=False))
 ~~~
 
 </details>
 
 ~~~text
-                  wykryte  kontrole  poza_kolejka  udzial_wykrytych
-Losowo             158.75      2464        635.25              0.20
-Najpierw EC        286.90      2464        507.10              0.36
-Mała różnica SVM   568.00      2464        226.00              0.72
-Najpierw EC, oczekiwana liczba rozbieżności: 286.9
-                    title   model   gap  rank category
-              ALEANNA INC     DBT 0.078   113       EC
-                FIGMA INC      EC 0.323   543       EC
-FANNIE MAE POOL FN DD1888 ABS-MBS 1.673  3547      DBT
+                  kontrole  wykryte  poza_kolejka
+Losowo                2464   158.75        635.25
+Najpierw EC           2464   286.90        507.10
+Mała różnica SVM      2464   568.00        226.00
+Wcześniejsze pozycje: 2461
+Pozycje z tą samą różnicą ocen: 7
+Rozbieżności wśród nich: 0
+                    title     EC    DBT  ABS-MBS   gap  rank category
+              ALEANNA INC  0.058  0.136   -1.461 0.078   113       EC
+                FIGMA INC -0.002 -0.805   -0.325 0.323   543       EC
+FANNIE MAE POOL FN DD1888 -1.893 -0.854    0.819 1.673  3547      DBT
 ~~~
 
-**Dlaczego właśnie taka kolejność?** Kolumna `gap` pokazuje różnicę między dwiema najwyższymi ocenami. Im mniejsza różnica, tym wcześniejsze miejsce w kolejce (`rank`). Różnica 0,078 to odstęp w punktach, a nie prawdopodobieństwo błędu.
+**Jak powstało 113. miejsce ALEANNA INC?** W kolumnach EC, DBT i ABS-MBS są oceny modelu. Najwyższa to 0,136 dla długu, druga to 0,058 dla akcji. Różnica (`gap`) wynosi około 0,078 punktu. W kolejce uporządkowanej od najmniejszej różnicy przed tym wpisem znalazło się 112 innych. Kolumna `rank` oznacza miejsce w kolejce, a `category` zawiera odpowiedź funduszu.
 
-- **ALEANNA INC** zajęła 113. miejsce. Model wskazał dług, a fundusz akcję. Tę rozbieżność objęłaby kontrola.
-- **FIGMA INC** zajęła 543. miejsce. Obie odpowiedzi wskazywały akcję. Sprawdzenie wpisu również wymagałoby czasu.
-- **FANNIE MAE POOL FN DD1888** zajęła 3 547. miejsce. Model wskazał papier hipoteczny, a fundusz dług. Ta rozbieżność znalazła się poza limitem 2 464 kontroli.
+- **ALEANNA INC, miejsce 113.** Model wskazał dług, a fundusz akcję. Kontrola objęła rozbieżność.
+- **FIGMA INC, miejsce 543.** Wszystkie trzy oceny były ujemne. Najwyższą otrzymała akcja. Zapis funduszu był taki sam. Kontrola zajęła jedno miejsce w limicie.
+- **FANNIE MAE POOL FN DD1888, miejsce 3 547.** Model wskazał papier hipoteczny, a fundusz dług. Duża różnica ocen nie zagwarantowała zgodności. Wpis znalazł się poza limitem.
 
-Przykłady wybrano po obliczeniu wyników, aby pokazać trzy różne sytuacje. Ocenę przeprowadzono na wszystkich 12 324 wpisach.
+**Czy remis miał wpływ na wynik?** Po 2 461 wpisach zostały trzy miejsca. Siedem kolejnych instrumentów miało identyczną różnicę ocen. Dla każdego model zgadzał się z raportem. Każdy wybór trzech z tych siedmiu wpisów dałby więc 568 rozbieżności.
+
+Przykłady wybrano po obliczeniu wyników. Ocenę przeprowadzono na wszystkich 12 324 wpisach.
+
+## Ile rozbieżności obejmuje kontrola?
+
+Na osi poziomej odczytuje się, jaką część wpisów już sprawdzono. Oś pionowa pokazuje, jaka część wszystkich rozbieżności znalazła się w tej grupie. Przerywana linia przedstawia średni wynik losowania.
 
 <details><summary>Kod w Pythonie (7)</summary>
 
@@ -1054,9 +1106,14 @@ plt.show()
 
 ## Precyzja i pełność wykrywania rozbieżności
 
-Na tym wykresie oceniono odrębne zadanie binarne. Przypadkiem dodatnim jest rozbieżność między wskazaniem SVM i raportem, niezależnie od kategorii instrumentu. Do ustalenia kolejności użyto różnicy dwóch najwyższych wyników SVM ze zmienionym znakiem. Dzięki temu najmniej jednoznaczne wpisy zajmują pierwsze miejsca.
+Tym razem oceniany jest wybór wpisów do kontroli. Każda rozbieżność liczy się tak samo, bez względu na kategorię instrumentu.
 
-Każdy punkt krzywej odpowiada innemu progowi. AP (Average Precision) to średnia precyzja ważona przyrostami pełności. Wniosek biznesowy dotyczy ustalonego wcześniej limitu 20%.
+- **Precyzja** odpowiada na pytanie, jaki odsetek sprawdzonych wpisów zawiera rozbieżność.
+- **Pełność** odpowiada na pytanie, jaki odsetek wszystkich rozbieżności objęto kontrolą.
+
+Każdy punkt krzywej odpowiada innej granicy różnicy ocen. Funkcja obliczająca krzywą traktuje większy wynik jako silniejszy sygnał rozbieżności. Dlatego w kodzie użyto `-gap25`. W ten sposób mniejsza różnica ocen daje wyższy priorytet. Przy jednym progu wszystkie wpisy o identycznym wyniku wchodzą razem. Wariant z limitem 2 464 miejsc rozstrzyga taki remis losowo.
+
+AP (ang. *average precision*) łączy wyniki dla różnych progów, ważąc precyzję przyrostem pełności. To miara całej kolejności. Precyzję przy ustalonym limicie obliczono osobno.
 
 <details><summary>Kod w Pythonie (8)</summary>
 
@@ -1077,12 +1134,12 @@ plt.show()
 
 ![Precyzja i pełność wykrywania rozbieżności](results/wykres-4.png)
 
-Średnia precyzja rankingu (AP) wyniosła 0,307. Odsetek rozbieżności w całej próbie wyniósł 6,4%.
+**Wynik dla całej kolejności.** Średnia precyzja (AP) wyniosła 0,307. Dla porównania, rozbieżności stanowiły 6,4% wszystkich wpisów.
 
-Przy 2 464 kontrolach wybór najmniejszych różnic wyników SVM objął 568 z 794 rozbieżności (71,5%). Oznacza to, że 23,1% skontrolowanych pozycji było niezgodnych z raportem. Dla tej samej liczby kontroli przy losowaniu oczekiwano około 159 rozbieżności, a przy pierwszeństwie wskazań EC około 287.
+**Wynik przy limicie 2 464 kontroli.** W kolejce znalazło się 568 z 794 rozbieżności. Pełność wyniosła 71,5% (568 z 794), a precyzja 23,1% (568 z 2 464). Przy losowaniu oczekiwano około 159 rozbieżności, przy pierwszeństwie wskazań EC około 287. Poza limitem zostało 226 rozbieżności wśród 9 860 wpisów (2,3%).
 
-**Decyzja biznesowa.** Wynik uzasadnia pilotaż. Najpierw warto ustalić, ile spraw pozostaje po dopasowaniu po kodzie. Wśród nich należy porównać obecną procedurę z podpowiedziami modelu przy tym samym czasie pracy. Kategorie powinien potwierdzić analityk na podstawie niezależnej dokumentacji. Warto mierzyć czas na wpis i liczbę potwierdzonych pomyłek.
+**Rekomendacja.** W teście z 2025 r. najwyższe Macro F1 uzyskał liniowy SVM. Najwięcej rozbieżności objęła kontrola wpisów o najmniejszej różnicy ocen. Analityk może w ten sposób ustalić kolejność kontroli. Kategorię powinien potwierdzić w niezależnym źródle, np. w dokumentacji emisji.
 
-**Ograniczenia.** Poza kolejką pozostało 226 rozbieżności, dlatego warto losowo sprawdzać również dalsze wpisy. W badaniu wybrano trzy kategorie na podstawie raportów. Model zawsze wskaże jedną z nich, nawet dla innego rodzaju inwestycji. W praktyce przed użyciem modelu trzeba zatem ustalić, które wpisy z nazwą należą do badanego zakresu. Nie mierzono oszczędności czasu ani kosztów.
+**Zakres wniosku.** Model zawsze wskazuje jedną z trzech klas. Zastosowanie wymaga więc listy inwestycji ograniczonej do tych klas. Pominięto kody o sprzecznych kategoriach. W badaniu zmierzono zgodność z raportami. Nie mierzono liczby pomyłek funduszy, czasu pracy ani oszczędności.
 
 [Wróć do spisu](#cztery-notatniki-projektu)

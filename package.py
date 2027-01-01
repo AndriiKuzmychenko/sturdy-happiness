@@ -1,4 +1,4 @@
-"""Strona GitHub i pakiet offline z tych samych wykonanych notatników."""
+"""Generowanie strony na GitHubie i plików offline z wyników czterech notatników."""
 import base64
 import csv
 from html import escape
@@ -98,7 +98,7 @@ article details p{margin:.5rem 1rem 0}article details[open]{background:#f2f7f3}
 
 INTRO = """<header><h1>Klasyfikacja instrumentów finansowych na podstawie nazw</h1>
 <p>Andrii Kuzmychenko, Podstawy sztucznej inteligencji, UEP</p>
-<p>Gdy po kodzie nie uda się ustalić rodzaju inwestycji, od których wpisów zacząć kontrolę? W symulacji model otrzymał same nazwy. Przy limicie 20% do kontroli trafiło 568 z 794 rozbieżności z raportami funduszy.</p>
+<p>Czy z samej nazwy można rozpoznać rodzaj inwestycji? W teście z 2025 r. ukryto kategorie podane przez fundusze. Model wskazał tę samą kategorię co fundusz w 93,6% przypadków. Sprawdzono też, od których wpisów warto zacząć kontrolę.</p>
 <p>Na tej stronie zebrano wszystkie cztery notatniki. Każdy można też otworzyć osobno z widocznym kodem. Obie wersje działają bez internetu.</p>
 """
 
@@ -118,13 +118,15 @@ def guide():
 
 
 def demonstration():
-    """Trzy przypadki z testu. Ujawnienie odpowiedzi zmienia tylko widok."""
+    """Odpowiedź funduszu jest ukryta do chwili rozwinięcia przykładu."""
     labels = {'EC': 'akcja', 'DBT': 'instrument dłużny', 'ABS-MBS': 'papier hipoteczny'}
     with (ROOT / 'results/examples.csv').open(encoding='utf-8') as f:
         rows = list(csv.DictReader(f))
     out = ['<article><h2>Trzy wpisy z kolejki</h2>',
-           '<p>Limit wynosi 2 464 z 12 324 wpisów. Im mniejsza różnica ocen, tym wcześniej '
-           'wypada kontrola. Aby zobaczyć odpowiedź funduszu, proszę rozwinąć wybrany wpis.</p>']
+           '<p>Model przyznaje punkty każdej z trzech kategorii. Wygrywa najwyżej oceniona. '
+           'Im mniejsza różnica między dwiema najwyższymi ocenami, tym wcześniej wpis trafia '
+           'do kontroli. Limit to 20% listy, czyli 2 464 z 12 324 wpisów.</p>'
+           '<p>Aby zobaczyć kategorię z raportu funduszu, proszę rozwinąć wybrany wpis.</p>']
     for row in rows:
         rank = int(row['rank'])
         status = 'w limicie' if rank <= 2464 else 'poza limitem'
@@ -139,8 +141,8 @@ def demonstration():
                    f'<p><strong>W raporcie funduszu — {labels[row["category"]]}.</strong> '
                    f'{result}</p></details>')
     out.append('<p><strong>W całym teście</strong> do kontroli trafiło 568 z 794 rozbieżności '
-               '(71,5%). Przy losowaniu oczekiwano około 159. Różnica zdań z modelem nie dowodzi '
-               'błędu funduszu. Potrzebna jest niezależna weryfikacja.</p></article>')
+               '(71,5%). Przy losowaniu oczekiwano około 159. Sama rozbieżność nie dowodzi '
+               'błędu funduszu. Analityk może sprawdzić kategorię w dokumentacji emisji.</p></article>')
     return ''.join(out)
 
 
@@ -175,7 +177,7 @@ def render_book(file, pictures):
                 html.append(f'<img alt="{alt}" src="data:image/png;base64,{data["image/png"]}">')
                 md.append(f'![{alt}]({path})')
             elif '<table' in data.get('text/html', ''):
-                # Zachowujemy tabelę pandas, bez otaczających ją stylów z Jupytera.
+                # Tabela zachowuje zawartość z Jupytera i korzysta ze stylów strony.
                 source = data['text/html']
                 table = source[source.index('<table'):source.index('</table>')+8]
                 table = table.replace(' border="1"', '').replace(' style="text-align: right;"', '')
@@ -190,7 +192,7 @@ def render_book(file, pictures):
 
 
 def pages():
-    """Jeden opis na GitHubie, pełna analiza offline i cztery osobne strony."""
+    """Jedna strona na GitHubie, pełna analiza offline i osobne strony notatników."""
     pictures, files = {}, {}
     md = ['# Cztery notatniki projektu', '[Opis projektu](README.md) · [Raport PDF](prezentacja.pdf)',
           'Poniżej zebrano wszystkie obliczenia i wyniki. Kod można rozwinąć przy każdej komórce. '

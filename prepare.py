@@ -54,7 +54,8 @@ def read_sec(db, folder, year, *, with_funds=False):
 
 
 def prepare_period(db, year):
-    """Widok raw zawiera jedno wydanie. Etykiety są ustalane osobno dla każdego roku."""
+    """Tabela raw zawiera jedno wydanie. Kategorie ustala się osobno dla każdego roku."""
+    # Konflikty pod tym samym kodem liczymy przed ograniczeniem danych do trzech klas.
     db.execute("""
         CREATE OR REPLACE TEMP TABLE normalized AS
         SELECT issuer_cusip AS id, asset_cat AS y,
@@ -78,8 +79,9 @@ def prepare_period(db, year):
         GROUP BY id, title, category
         QUALIFY row_number() OVER (PARTITION BY id ORDER BY count(*) DESC, title) = 1;
     """)
-    # Przy wykluczaniu znanych nazw liczą się również opisy z odrzuconych rekordów.
+    # Porównanie z rokiem 2024 obejmuje wszystkie nazwy, także te odrzucone przy wyborze próby.
     if year == 2024:
+        # Cztery z szesnastu wartości pierwszego znaku skrótu wybierają około 1/4 grup.
         db.execute("""
             CREATE TEMP TABLE old_groups AS
             SELECT DISTINCT left(id,6) AS prefix FROM normalized;
@@ -95,7 +97,6 @@ def prepare_period(db, year):
             ANTI JOIN old_groups g ON left(e.id,6) = g.prefix
             ANTI JOIN old_titles t ON e.title = t.title;
         """)
-    # Skrót grupy służy wyłącznie do podziału i kontroli rozłączności.
     counts = {"rok": year}
     for key, query in [
         ("pozycje", "normalized"), ("brak_nazwy", "normalized WHERE title IS NULL OR title = ''"),
@@ -106,6 +107,7 @@ def prepare_period(db, year):
         ("kwalifikacja", "eligible"), ("próba", "selected"),
     ]:
         counts[key] = db.execute("SELECT count(*) FROM " + query).fetchone()[0]
+    # W próbce pozostaje klucz grupy do podziału danych. Model otrzyma tylko kolumnę title.
     sample = db.execute("""
         SELECT md5(left(id,6)) AS grp, title, category FROM selected ORDER BY id
     """).df()

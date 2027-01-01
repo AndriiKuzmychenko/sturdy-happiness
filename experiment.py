@@ -1,4 +1,4 @@
-"""Eksperyment dla trzech kategorii N-PORT. Dane wejściowe to wyłącznie nazwy."""
+"""Porównanie pięciu metod. Przy przewidywaniu każda metoda korzysta tylko z nazwy."""
 from pathlib import Path
 
 import numpy as np
@@ -33,9 +33,10 @@ def check_disjoint(first, second):
 
 
 def split(data):
-    # Drugi znak skrótu przydziela całe grupy do jednego zbioru.
+    # Drugi znak klucza grp wyznacza zbiór dla całej grupy instrumentów.
     bucket = data.grp.str[1].map(lambda c: int(c, 16))
     train = data[bucket < 10]
+    # Najpierw zachowujemy nazwy z treningu, potem z walidacji. W teście zostają nowe nazwy.
     valid = data[bucket.between(10, 12) & ~data.title.isin(train.title)]
     test = data[(bucket > 12) & ~data.title.isin(data[bucket <= 12].title)]
     check_disjoint(train, valid)
@@ -50,7 +51,7 @@ def rules(titles):
 
 
 def word_dictionary(train):
-    """Jeden głos na słowo i instrument, także dla powtarzanych słów."""
+    """Powtórzenie słowa w jednej nazwie nie zwiększa liczby instrumentów z tym słowem."""
     words = train[['title', 'category']].reset_index(drop=True)
     words['word'] = words.title.str.split().map(lambda x: sorted(set(x)))
     counts = words.explode('word').groupby(['word', 'category']).size().unstack(fill_value=0)
@@ -65,6 +66,7 @@ def dictionary_predict(titles, table, fallback):
     order = dict(zip(table.word, table.index))
     labels = dict(zip(table.word, table['class']))
 
+    # Wcześniejszy wiersz słownika ma pierwszeństwo, gdy nazwa zawiera kilka znanych słów.
     def classify(title):
         found = [w for w in title.split() if w in labels]
         return labels[min(found, key=order.get)] if found else fallback
@@ -97,14 +99,15 @@ def predict(fitted, titles):
         'Słownik': dictionary_predict(titles, table, majority),
         **{name: model.predict(x) for name, model in models.items()}
     }, index=titles.index)
+    # Dwie największe oceny znajdują się na końcu posortowanego wiersza.
     scores = np.sort(models['SVM'].decision_function(x), axis=1)
-    # Mała różnica oznacza bliskie wyniki dwóch klas, nie prawdopodobieństwo.
     margin = scores[:, -1] - scores[:, -2]
     return answer, margin
 
 
 def metrics(data, predictions):
     rows = []
+    # W dodatkowym wariancie łączna waga każdej unikalnej nazwy wynosi 1.
     weights = 1 / data.title.map(data.title.value_counts())
     for name, pred in predictions.items():
         rows.append({
@@ -126,20 +129,21 @@ def detail(y, pred):
 
 
 def review_order(margin):
+    """Najpierw najmniejsze różnice ocen. Tasowanie zmienia tylko kolejność w obrębie remisów."""
     shuffled = np.random.default_rng(42).permutation(len(margin))
     return shuffled[np.argsort(np.asarray(margin)[shuffled], kind='stable')]
 
 
 def review(y, pred, margin):
-    """Trzy kolejki o równym rozmiarze. Dwie wartości oczekiwane i wynik SVM."""
+    """Te same prognozy SVM i ten sam limit kontroli. Różni się tylko wybór wpisów."""
     y, pred, margin = np.asarray(y), np.asarray(pred), np.asarray(margin)
     if not (len(y) == len(pred) == len(margin) and len(y) >= 5 and np.isfinite(margin).all()):
         raise ValueError('Nieprawidłowe dane wejściowe do ustalenia kolejności kontroli.')
     k = len(y) // 5
     error = pred != y
     ec = pred == 'EC'
-    # W każdej grupie obowiązuje losowanie bez zwracania. Wartość oczekiwana to liczba
-    # kontrolowanych rekordów razy odsetek błędów w tej grupie.
+    # Przy pierwszeństwie akcji wolne miejsca po wskazaniach EC zajmują inne wpisy.
+    # Oczekiwana liczba rozbieżności w grupie to liczba kontroli razy ich udział w grupie.
     ec_first = 0.0
     for group, quota in [(ec, min(k, ec.sum())), (~ec, max(0, k - ec.sum()))]:
         if quota:
@@ -173,7 +177,8 @@ def export(results):
 
 
 def review_examples(part, predictions, margin):
-    """Przykłady z testu wybieramy dopiero po ustaleniu pozycji wszystkich wpisów."""
+    """Pozycje trzech przykładów pochodzą z kolejki obejmującej cały test."""
+    # argsort przypisuje każdemu wierszowi miejsce w kolejce. Numeracja zaczyna się od 1.
     rank = review_order(margin).argsort() + 1
     frame = pd.DataFrame({'title': part.title, 'model': predictions.SVM,
                           'gap': margin, 'rank': rank, 'category': part.category})

@@ -1,10 +1,11 @@
 # Klasyfikacja instrumentów finansowych na podstawie nazw
 
-**Które propozycje modelu analityk powinien sprawdzić najpierw?**
+Analityk uzupełnia listę inwestycji funduszu. Zwykle znajduje instrument w rejestrze po jego kodzie. Co może zrobić, gdy wyszukiwanie się nie udało i ma do dyspozycji tylko nazwę?
 
-Po zakończeniu kwartału analityk uzupełnia listę inwestycji funduszu. Gdy kod instrumentu prowadzi do wiarygodnej kartoteki, wystarczy pobrać z niej kategorię. Co zrobić, jeśli dopasowanie po kodzie się nie udało, a dostępna jest tylko nazwa?
+W projekcie sprawdzono, czy model rozpozna z nazwy jeden z trzech rodzajów inwestycji. Może to być akcja zwykła, instrument dłużny (np. obligacja) lub papier zabezpieczony kredytami hipotecznymi. W teście z 2025 r. ukryto znane kategorie, aby potem sprawdzić odpowiedzi modelu.
 
-W symulacji model proponował jedną z trzech kategorii i ustawiał wpisy w kolejności do sprawdzenia. Analityk mógł skontrolować najwyżej 20% z 12 324 wpisów. **W pierwszych 2 464 pozycjach znalazło się 568 z 794 rozbieżności z raportami funduszy (71,5%).** Przy losowym wyborze tej samej liczby wpisów oczekiwano około 159 rozbieżności.
+- **Jak często model wskazał kategorię z raportu?** W 11 530 z 12 324 przypadków (93,6%). W 794 przypadkach odpowiedzi się różniły.
+- **Od czego zacząć kontrolę, jeśli można sprawdzić tylko 20% wpisów?** Od tych, w których dwie kategorie uzyskały zbliżone oceny. W pierwszych 2 464 wpisach znalazło się 568 z 794 rozbieżności (71,5%). Przy wyborze losowym oczekiwano około 159.
 
 **[Wszystkie cztery notatniki na jednej stronie](Notatniki.md)** · [Raport PDF](prezentacja.pdf) · [Kod i dane w ZIP](https://github.com/AndriiKuzmychenko/sturdy-happiness/raw/refs/heads/main/projekt.zip)
 
@@ -14,7 +15,9 @@ Andrii Kuzmychenko · Uniwersytet Ekonomiczny w Poznaniu · Podstawy sztucznej i
 
 ## Jak wygląda decyzja analityka?
 
-W teście ukryto znane kategorie. Model zobaczył same nazwy i każdej z trzech kategorii przyznał punkty. Wybrał najwyżej ocenioną. **Im bliżej siebie były dwa najlepsze wyniki, tym wcześniej wpis trafiał do kontroli.** Dopiero potem porównano propozycje z raportami.
+Model zobaczył nazwę **ALEANNA INC**. Dwie najwyższe oceny otrzymały instrument dłużny (0,136 pkt) i akcja (0,058 pkt). Wygrał instrument dłużny. Różnica wyniosła tylko **0,078 pkt**.
+
+Im mniejsza różnica, tym wcześniej wpis trafiał do kontroli. ALEANNA INC zajęła 113. miejsce. Dopiero po ustaleniu kolejności odsłonięto odpowiedzi funduszy. W tym przypadku w raporcie widniała akcja. Analityk może sprawdzić w dokumentacji emisji, która kategoria jest właściwa.
 
 | Miejsce w kolejce | Nazwa | Propozycja modelu | Zapis funduszu | W limicie 2 464? |
 |---:|---|---|---|---|
@@ -22,15 +25,15 @@ W teście ukryto znane kategorie. Model zobaczył same nazwy i każdej z trzech 
 | 543 | FIGMA INC | Akcja | Akcja | Tak |
 | 3 547 | FANNIE MAE POOL FN DD1888 | Papier hipoteczny | Instrument dłużny | Nie |
 
-W pierwszym przypadku kontrola objęłaby rozbieżność. W drugim analityk poświęciłby czas na sprawdzenie zgodnej odpowiedzi. W trzecim rozbieżność pozostałaby poza kolejką. [Dane do przykładu](results/examples.csv) pochodzą z pełnego testu z 2025 r.
+Dwa pozostałe [przykłady z testu z 2025 r.](results/examples.csv) pokazują ograniczenia tej reguły. FIGMA INC trafiła do kontroli mimo zgodnej odpowiedzi. Dla FANNIE MAE POOL FN DD1888 model i fundusz wskazali różne kategorie, ale wpis znalazł się poza limitem.
 
 ## Po co model, skoro fundusz już podał odpowiedź?
 
-Jeśli obie tabele mają kategorię i wspólny kod, wystarczy bezpośrednio porównać wpisy. W badaniu odpowiedź funduszu służyła do nauki na starszych danych oraz do oceny prognoz na nowych. **Rozbieżność to różnica między prognozą a zapisem funduszu.** O tym, która kategoria jest właściwa, może rozstrzygnąć np. dokumentacja emisji.
+Jeśli rejestr zawiera wiarygodną kategorię, wystarczy ją odczytać. Gdy dwa źródła podają różne kategorie dla tego samego kodu, można to wykryć zwykłym porównaniem tabel. W wydaniu z 2025 r. **22 620 kodów** miało różne kategorie w raportach. Takie kody wyłączono z badania, bo brakowało jednej odpowiedzi do porównania.
 
-**To symulacja.** W źródle z IV kwartału 2024 r. kategorii brakowało w 440 wierszach, a w wydaniu z IV kwartału 2025 r. w ośmiu. Żaden z nich nie miał użytecznej nazwy. [Kontrola kompletności](results/audit.csv) pokazuje, dlaczego na potrzeby testu zasłonięto znane odpowiedzi. Wynik nie określa skuteczności na rzeczywistych brakach u konkretnego pracodawcy.
+**Model może podpowiedzieć kategorię, gdy dostępna jest nazwa, a brakuje pewnego dopasowania po kodzie.** Na starszych przykładach uczy się związku między nazwą a kategorią. Na nowych przykładach sprawdzono, jak często jego propozycja zgadza się z raportem. Rozbieżność sama w sobie nie dowodzi błędu funduszu.
 
-Przykład z praktyki opisuje [europejski nadzór nad rynkiem papierów wartościowych (ESMA, s. 32 pliku PDF)](https://www.esma.europa.eu/sites/default/files/library/ESMA50-165-2391_MMF_market_2023.pdf#page=32). W raportach funduszy rynku pieniężnego stwierdzono m.in. nieprawidłowe oznaczenia sektora emitenta. Do weryfikacji wykorzystywano identyfikatory i dane z innych źródeł. To przykład potrzeby kontroli jakości danych. Projekt bada inne pole, czyli rodzaj instrumentu.
+**Dlaczego to symulacja?** W obu archiwach znaleziono [448 wpisów bez kategorii](results/audit.csv). Żaden z nich nie miał też użytecznej nazwy. Dlatego w teście zasłonięto znane odpowiedzi. Skuteczność na prawdziwych brakach pozostaje nieznana.
 
 ## Pola w plikach
 
@@ -96,7 +99,7 @@ W każdym wydaniu pozostawiono po jednym wierszu na kod instrumentu. Pominięto 
 | Test wewnętrzny | IV kw. 2024 | 9 565 | Sprawdzenie wyboru na odłożonych danych z tego samego wydania |
 | Test zewnętrzny | IV kw. 2025 | 12 324 | Ocena na nowych nazwach i grupach instrumentów |
 
-**Których instrumentów dotyczy wynik?** W wydaniu z 2025 r. po wstępnym wyborze pozostało 320 550 instrumentów z użyteczną nazwą i jedną z trzech zgodnie raportowanych kategorii. Tylko 12 324 z nich (3,8%) spełniły oba warunki nowości względem wydania z 2024 r. W całej tabeli z 2024 r. nie wystąpiła wcześniej ani ich nazwa, ani grupa kodów.
+**Których instrumentów dotyczy wynik?** W wydaniu z 2025 r. po wstępnym wyborze pozostało 320 550 instrumentów z użyteczną nazwą i jedną z trzech kategorii, zgodną we wszystkich wpisach dla danego kodu. Tylko 12 324 z nich (3,8%) spełniły oba warunki nowości względem wydania z 2024 r. W całej tabeli z 2024 r. nie wystąpiła wcześniej ani ich nazwa, ani grupa kodów.
 
 **Dlaczego nie wystarczyło losowanie wierszy?** W zbiorze uczącym na 48 351 instrumentów przypadało tylko 25 305 różnych nazw. Ten sam opis mógłby trafić do nauki i do testu. Model mógłby go wtedy zapamiętać.
 
@@ -134,13 +137,11 @@ W [czwartym notatniku](04_test.ipynb) porównano trzy sposoby wyboru pozycji do 
 
 W dwóch pierwszych wariantach podano zaokrąglone wartości oczekiwane. W trzecim wybrano **71,5% wszystkich rozbieżności** (568 z 794). Wśród samych sprawdzonych wpisów rozbieżności stanowiły **23,1%** (568 z 2 464).
 
-## Jak sprawdzić przydatność modelu w pracy analityka?
+## Wniosek dla analityka
 
-1. **Ustalić zakres.** Do pilotażu warto wybrać zestawienie obejmujące tylko trzy badane rodzaje inwestycji. Jeśli po sprawdzeniu kodu nadal brakuje kategorii, do modelu trafia nazwa. Model zawsze wskaże jedną z trzech klas, nawet gdy instrument jest innego rodzaju.
-2. **Porównać pracę z modelem i bez niego.** Podobne przypadki należy losowo podzielić między obie procedury. Analityk potwierdza kategorię w niezależnym źródle, np. w dokumentacji emisji. Przy tym samym czasie pracy warto porównać liczbę poprawnie uzupełnionych wpisów i liczbę potwierdzonych pomyłek.
-3. **Powtórzyć ocenę w kolejnym kwartale.** Spadek jakości dla jednej z kategorii może być niewidoczny w łącznym wyniku. Dlatego oprócz Macro F1 warto śledzić precyzję i pełność każdej klasy oraz sprawdzać losową próbę wpisów spoza kolejki.
+**Najwięcej rozbieżności znaleziono, sprawdzając najpierw wpisy z najmniejszą różnicą ocen SVM.** Poza limitem pozostało 226 rozbieżności wśród 9 860 wpisów (2,3%). Dlatego nawet wyraźna przewaga jednej kategorii nie daje pewności, że model ma rację.
 
-**Ograniczenia.** Poza kolejką pozostało 226 rozbieżności. Kody o sprzecznych kategoriach oraz wpisy bez użytecznej nazwy wymagają osobnej obsługi. W badaniu nie mierzono oszczędności czasu ani kosztów.
+Taką listę można wykorzystać przy sprawdzaniu trzech badanych kategorii. Jeśli na liście znajdzie się inny rodzaj instrumentu, model i tak przypisze mu jedną z tych trzech kategorii. Ostateczna decyzja wymaga sprawdzenia dokumentacji. W badaniu nie mierzono czasu pracy ani oszczędności.
 
 ## Uruchomienie
 
@@ -200,6 +201,6 @@ Jeśli archiwa znajdują się w innym katalogu, można podać jego ścieżkę ja
 
 </details>
 
-[Opis identyfikatora CUSIP](https://www.cusip.com/identifiers.html?section=CUSIP) · [Kody kategorii](https://sec-api.io/docs/n-port-data-api) · [Plan zapisany przed testem](https://github.com/AndriiKuzmychenko/sturdy-happiness/blob/9e9d059e908ddeb164afed45220bbe38dfa6ac41/PROTOKOL.md)
+[Plan zapisany przed testem](https://github.com/AndriiKuzmychenko/sturdy-happiness/blob/9e9d059e908ddeb164afed45220bbe38dfa6ac41/PROTOKOL.md)
 
 Projekt przygotowano indywidualnie. Temat i cel badania wybrano samodzielnie. Do przygotowania kodu, wykonania obliczeń oraz opracowania analizy i prezentacji wykorzystano narzędzie Codex. Układ i grafiki prezentacji pochodzą z szablonu UEP udostępnionego na zajęciach.

@@ -13,7 +13,8 @@ from prepare import HASHES, prepare_period, read_sec
 
 
 def test_cusip_conflict_and_unseen_data():
-    # Jeden kod ma konflikt, drugi ma remis nazw, trzeci kod nie spełnia formatu.
+    # Dla pierwszego kodu występują różne kategorie, dla drugiego dwie równie częste nazwy.
+    # Ostatni kod ma nieprawidłowy format.
     with duckdb.connect() as db:
         db.execute("""CREATE TEMP TABLE raw(issuer_cusip VARCHAR, issuer_title VARCHAR, asset_cat VARCHAR);
             INSERT INTO raw VALUES ('000001AA1','x-co','EC'),('000001AA1','X CO','DBT'),

@@ -16,7 +16,7 @@ for key, weight in [('A', 'Regular'), ('B', 'Bold')]:
     font = distribution('font-roboto').locate_file(f'font_roboto/files/Roboto-{weight}.ttf')
     fm.registerFont(TTFont(key, str(font)))
 
-# Identyfikatory grafik zależą od zawartości, niezależnie od ścieżki projektu.
+# ImageReader uniezależnia identyfikatory grafik od lokalizacji projektu.
 cover = ImageReader(str(base / 'szablon/okladka.jpg'))
 header = ImageReader(str(base / 'szablon/naglowek.jpg'))
 pdf = Canvas(str(base / 'prezentacja.pdf'), pagesize=(720, 540), invariant=True)
@@ -38,13 +38,15 @@ errors = len(external) - correct
 limit = len(external) // 5
 found = int(review.loc['Mała różnica SVM', 'wykryte'])
 
-# Liczby i przykłady w komentarzach dotyczą dołączonych danych.
+# Przed złożeniem raportu kod sprawdza, czy tekst pasuje do tabel wynikowych.
 assert [len(x) for x in (train, valid, test, external)] == [48351, 11086, 9565, 12324]
 assert train.title.nunique() == 25305 and train.category.eq('EC').sum() == 3137
 assert audit.pozycje.sum() == 10185547 and audit.brak_kategorii_z_opisem.sum() == 0
+assert audit.brak_kategorii.sum() == 448
 assert audit.loc[2025, 'kwalifikacja'] == 320550 and audit.loc[2025, 'próba'] == len(external)
 assert round(100 * len(external) / audit.loc[2025, 'kwalifikacja'], 1) == 3.8
 assert round(100 * found / limit, 1) == 23.1 and round(100 * found / errors, 1) == 71.5
+assert round(review.loc['Losowo', 'wykryte']) == 159 and round(review.loc['Najpierw EC', 'wykryte']) == 287
 assert list(review.kontrole) == [limit] * 3 and found == 568
 assert (correct, errors, errors - found) == (11530, 794, 226)
 assert cm.loc['EC', 'EC'] == 1183 and cm.EC.sum() == 1416 and cm.loc['EC'].sum() == 1364
@@ -170,16 +172,16 @@ pdf.showPage()
 
 # 2. Kolejność kontroli ustalono przed porównaniem z kategoriami.
 page('Cel badania', 'Kiedy analitykowi przyda się podpowiedź modelu?')
-para(L, 174, 'Zwykle analityk ustala rodzaj inwestycji po kodzie instrumentu. Gdy kodu nie uda się dopasować, model może podpowiedzieć kategorię na podstawie nazwy i ustalić kolejność ręcznej kontroli.', lines=3)
-para(L, 259, 'Żaden wpis bez kategorii nie miał użytecznej nazwy. Dlatego w teście ukryto znane kategorie i podano modelowi same nazwy.', lines=2)
+para(L, 174, 'Analityk zna nazwę inwestycji, ale nie odnalazł jej w rejestrze po kodzie. Jak często model odgadnie kategorię z samej nazwy? Które odpowiedzi warto sprawdzić w pierwszej kolejności?', lines=3)
+para(L, 259, 'Żaden z 448 wpisów bez kategorii nie miał użytecznej nazwy. Dlatego w symulacji ukryto znane kategorie i porównano je z odpowiedziami modelu.', lines=2)
 examples = pd.read_csv(base / 'results/examples.csv').sort_values('rank')
 assert examples['rank'].tolist() == [113, 543, 3547]
 labels = {'DBT': 'Dług', 'EC': 'Akcja', 'ABS-MBS': 'Papier hipoteczny'}
-table(['Miejsce', 'Nazwa', 'Model', 'Fundusz'],
-      [[num(r.rank), r.title, labels[r.model], labels[r.category]]
+table(['Miejsce', 'Nazwa', 'Różnica', 'Model', 'Fundusz'],
+      [[num(r.rank), r.title, dec(r.gap, 3), labels[r.model], labels[r.category]]
        for r in examples.itertuples()],
-      [55, 140, 400, 566], top=305, dy=32, left=(0, 1, 2, 3))
-para(L, 470, 'Ile rozbieżności z raportem obejmie kontrola 20% wpisów?', font='B', color=green, lines=2)
+      [55, 123, 365, 439, 584], top=305, dy=32, left=(0, 1, 2, 3, 4))
+para(L, 467, 'Im mniejsza różnica między dwiema najwyższymi ocenami modelu, tym wcześniejsze miejsce w kolejce. Limit kontroli wyniósł 20% wpisów.', font='B', color=green, lines=2)
 pdf.showPage()
 
 # 3. Pola i źródło danych.
@@ -207,15 +209,15 @@ rows = [[label] + [num(d.category.eq(key).sum()) for d in parts] for label, key 
 rows.append(['Razem'] + [num(len(d)) for d in parts])
 table(['Rodzaj inwestycji', 'Nauka 2024', 'Walidacja 2024', 'Test 2024', 'Test 2025'],
       rows, [55, 318, 452, 555, 665], top=240, dy=33, highlight=4)
-para(L, 436, 'W obu latach pominięto kody o sprzecznych kategoriach. Z 320 550 wstępnie wybranych instrumentów z 2025 r. tylko 3,8% miało zarówno nazwę, jak i grupę kodów nieobecną w wydaniu z IV kwartału 2024 r.', lines=3)
+para(L, 436, 'Pominięto kody o sprzecznych kategoriach. Po wstępnym wyborze w 2025 r. zostało 320 550 instrumentów. Tylko 3,8% miało nazwę i grupę kodów, które nie wystąpiły w wydaniu z IV kwartału 2024 r.', lines=3)
 pdf.showPage()
 
 # 5. Metody i przebieg eksperymentu.
 page('Porównane metody', 'Czego modele uczą się z nazw?')
-para(L, 176, 'Trzy proste metody posłużyły do porównania. Pierwsza zawsze wybierała najczęstszą kategorię, czyli dług. Druga szukała słów wybranych ręcznie. Trzecia korzystała ze słownika zbudowanego na danych uczących.', lines=3)
-para(L, 266, 'Dwa modele uczono na fragmentach słów o długości 3 i 4 znaków. W nazwie ALEANNA występują np. ALE i LEAN. Im częściej fragment powtarzał się w różnych nazwach, tym mniejszą wagę mu nadano.', lines=3)
-point(357, 'Regresja logistyczna', 'Model szacuje prawdopodobieństwo każdej kategorii i wybiera tę z najwyższą wartością.')
-point(426, 'Liniowy SVM', 'Maszyna wektorów nośnych szuka granicy oddzielającej każdą kategorię od pozostałych. Dla każdej nazwy oblicza trzy wyniki. Wybiera kategorię z najwyższym wynikiem.')
+para(L, 176, 'Modele porównano z trzema prostymi metodami. Pierwsza zawsze wskazywała dług. Druga szukała słów wybranych ręcznie. Trzecia używała słownika słów typowych dla danej klasy w zbiorze uczącym.', lines=3)
+para(L, 266, 'Oba modele uczyły się na fragmentach słów o długości trzech lub czterech znaków. W nazwie ALEANNA są to np. ALE i LEAN. Fragmenty spotykane w wielu nazwach otrzymały niższą wagę.', lines=3)
+point(357, 'Regresja logistyczna', 'Na podstawie fragmentów nazwy model szacuje prawdopodobieństwo każdej kategorii i wybiera tę najbardziej prawdopodobną.')
+point(440, 'Liniowy SVM', 'Maszyna wektorów nośnych wyznacza liniową granicę między każdą klasą a pozostałymi. Wygrywa najwyższa z trzech ocen. Oceny są podane w punktach.')
 pdf.showPage()
 
 # 6. Miary z konkretnymi mianownikami.
@@ -223,32 +225,32 @@ page('Ocena jakości', 'Dlaczego sam odsetek trafień nie wystarcza?', 31)
 para(L, 174, 'Akcje stanowiły tylko 6,5% zbioru uczącego. Nawet przy wysokiej trafności, czyli dużym odsetku odpowiedzi zgodnych z raportem, model może pomijać wiele akcji.', lines=3)
 link(L, 237, 'Definicje miar w dokumentacji scikit-learn', definitions)
 text(L, 293, 'Jak SVM rozpoznawał akcje w teście z 2025 r.?', 18, 'B', green)
-point(334, 'Precyzja 83,5%', 'Model wskazał akcje 1 416 razy. W 1 183 przypadkach zgadzało się to z raportem.', x=202)
+point(334, 'Precyzja 83,5%', 'Spośród 1 416 wskazań modelu „akcja” w 1 183 przypadkach fundusz podał tę samą kategorię.', x=202)
 point(398, 'Pełność 86,7%', 'Fundusze zgłosiły 1 364 akcje. Model rozpoznał 1 183 z nich.', x=202)
 point(453, 'Macro F1', 'F1 to średnia harmoniczna precyzji i pełności. O wyborze modelu decydowała średnia F1 z trzech kategorii. Każda miała taką samą wagę.', x=202)
 pdf.showPage()
 
 # 7. Walidacja i dwa testy.
 page('Wyniki', 'Na podstawie walidacji wybrano liniowy SVM')
-para(L, 175, 'Walidacja to porównanie metod na osobnej części danych. Wybrano metodę z najwyższym wynikiem Macro F1. Jej ustawienia zachowano w obu testach. Wartość 1 oznacza pełną zgodność z raportami.', lines=3)
+para(L, 175, 'Walidacja służyła do wyboru metody z najwyższym Macro F1. Wyniki testu z 2024 r. były znane z wcześniejszej analizy. Na nowych danych z 2025 r. oceniono modele bez zmiany ustawień.', lines=3)
 methods = [('Najczęstsza kategoria', 'Większość'), ('Reguły ręczne', 'Reguły'),
            ('Słownik', 'Słownik'), ('Regresja logistyczna', 'Regresja'), ('Liniowy SVM', 'SVM')]
 scores = [[label] + [dec(metrics.loc[(p, key), 'macro_f1'])
           for p in ['walidacja', 'test_2024', 'test_2025']] for label, key in methods]
-table(['Metoda', 'Walidacja 2024', 'Test 2024', 'Test 2025'],
+table(['Metoda i wynik Macro F1', 'Walidacja 2024', 'Test 2024', 'Test 2025'],
       scores, [55, 403, 536, 665], top=247, dy=31, highlight=5)
-para(L, 471, 'W teście z 2024 r. oba modele uzyskały niemal ten sam wynik. W 2025 r. SVM zgodził się z raportem w 11 530 z 12 324 przypadków (93,6%).', lines=2)
+para(L, 471, 'W teście z 2025 r. SVM uzyskał nieco wyższy wynik niż regresja. Z raportem zgadzało się 11 530 z 12 324 odpowiedzi SVM (93,6%).', lines=2)
 pdf.showPage()
 
 # 8. Interpretacja przy jednakowej liczbie kontroli.
 page('Rekomendacja', 'Które wpisy warto sprawdzić najpierw?')
-para(L, 172, 'Warto zacząć od nazw, dla których dwie najwyższe oceny SVM są do siebie zbliżone. Do pierwszych 20% wpisów trafiły ALEANNA i FIGMA. Poza kolejką zostało 226 rozbieżności, w tym ta z miejsca 3 547.', lines=3)
+para(L, 172, 'Najpierw warto sprawdzić wpisy, dla których SVM ocenił dwie kategorie podobnie. Dla ALEANNA INC dług uzyskał 0,136 pkt, a akcja 0,058 pkt. Różnica 0,078 pkt dała tej nazwie 113. miejsce.', lines=3)
 text(L, 263, 'Rozbieżności wśród 2 464 wybranych wpisów z 2025 r.', 18, 'B', green)
 bars([('Losowanie', review.loc['Losowo', 'wykryte'], 'średnio 159', grey),
       ('Najpierw wskazania „akcja”', review.loc['Najpierw EC', 'wykryte'], 'średnio 287', grey),
       ('Najmniejsza różnica ocen', found, num(found), green)],
      maximum=600, top=307, step=42, start=266, end=571)
-para(L, 438, 'Wykryto 71,5% rozbieżności (568 z 794). Dotyczyły one 23,1% kontroli.', font='B', color=green, lines=2)
-para(L, 474, 'Rozbieżność nie dowodzi błędu funduszu. W pilotażu warto potwierdzać kategorie w dokumentacji i porównać czas pracy z modelem i bez niego.', lines=2)
+para(L, 438, 'Kontrola objęła 568 z 794 rozbieżności (71,5%). Poza limitem zostało 226.', font='B', color=green, lines=2)
+para(L, 474, 'W 23,1% sprawdzonych wpisów model i fundusz wskazali różne kategorie. Sama rozbieżność nie dowodzi błędu funduszu. W pilotażu można porównać czas pracy analityka z modelem i bez niego.', lines=3)
 pdf.showPage()
 pdf.save()
